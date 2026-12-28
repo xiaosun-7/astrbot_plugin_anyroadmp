@@ -1,0 +1,92 @@
+{
+  "api_base": {
+    "type": "string",
+    "title": "AnyRoadMP 站点地址",
+    "description": "默认即可，仅自建镜像或测试时修改。",
+    "default": "https://anyroadmp.com"
+  },
+  "default_server": {
+    "type": "string",
+    "title": "默认服务器",
+    "description": "「任务」默认节点，如 asia-prod-1；留空自动选择。",
+    "default": ""
+  },
+  "api_timeout_seconds": {
+    "type": "float",
+    "title": "请求超时（秒）",
+    "description": "单次请求超时，范围 2–30 秒。",
+    "default": 10.0
+  },
+  "cache_ttl_seconds": {
+    "type": "int",
+    "title": "公开数据缓存（秒）",
+    "description": "新鲜期 0–600 秒；设为 0 关闭缓存与预热。",
+    "default": 30
+  },
+  "cache_stale_seconds": {
+    "type": "int",
+    "title": "过期刷新宽限（秒）",
+    "description": "过期后先用旧值并后台刷新，最长 3 倍新鲜期；0 关闭。",
+    "default": 90
+  },
+  "cache_persistence_enabled": {
+    "type": "bool",
+    "title": "重载后保留缓存",
+    "description": "重载或停止时保存公开缓存，下次启动恢复。",
+    "default": true
+  },
+  "startup_warmup": {
+    "type": "bool",
+    "title": "启动后台预热",
+    "description": "启动后预取常用数据与已绑定司机档案。",
+    "default": true
+  },
+  "leaderboard_page_size": {
+    "type": "int",
+    "title": "排行榜每页条数",
+    "description": "每页条数，范围 3–20。",
+    "default": 10
+  },
+  "event_limit": {
+    "type": "int",
+    "title": "事件列表条数",
+    "description": "列表与建议条数，范围 1–10。",
+    "default": 5
+  },
+  "task_limit": {
+    "type": "int",
+    "title": "任务列表条数",
+    "description": "列表与建议条数，范围 1–20。",
+    "default": 5
+  },
+  "use_system_proxy": {
+    "type": "bool",
+    "title": "跟随系统代理",
+    "description": "使用 HTTP_PROXY / HTTPS_PROXY；默认直连。",
+    "default": false
+  },
+  "open_api_enabled": {
+    "type": "bool",
+    "title": "启用「更多搜索」",
+    "description": "开启昵称搜司机、名称找车队；需先配置凭据。",
+    "default": false
+  },
+  "armp_key_id": {
+    "type": "string",
+    "title": "更多搜索 · Key ID",
+    "description": "开放接口的 Key ID，不是私钥；未启用可留空。",
+    "default": ""
+  },
+  "armp_private_key_path": {
+    "type": "string",
+    "title": "更多搜索 · 私钥路径",
+    "description": "PEM 私钥文件路径；相对路径基于插件数据目录。",
+    "default": ""
+  },
+  "open_api_base": {
+    "type": "string",
+    "title": "更多搜索 · 接口地址",
+    "description": "默认即可，仅接口迁移或测试时修改。",
+    "default": "https://anyroadmp.com/open/v1"
+  }
+}

@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-labelledby="title desc">
+  <title id="title">AnyRoadMP 驾驶助手 · AstrBot 插件</title>
+  <desc id="desc">深色道路主题横幅，左侧是 AnyRoadMP 驾驶助手标题，右侧是服务器、排行榜与任务的气泡卡片。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#08111D"/>
+      <stop offset="0.58" stop-color="#0C2230"/>
+      <stop offset="1" stop-color="#0D3340"/>
+    </linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFD08A"/>
+      <stop offset="1" stop-color="#FF9B54"/>
+    </linearGradient>
+    <linearGradient id="road" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#123043" stop-opacity="0"/>
+      <stop offset="0.45" stop-color="#1D586B" stop-opacity="0.72"/>
+      <stop offset="1" stop-color="#35C2B1" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cardA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#153B4C" stop-opacity="0.98"/>
+      <stop offset="1" stop-color="#0D2636" stop-opacity="0.94"/>
+    </linearGradient>
+    <linearGradient id="cardB" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#112D40" stop-opacity="0.98"/>
+      <stop offset="1" stop-color="#0B1C2B" stop-opacity="0.96"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#17B8A6" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#17B8A6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FF9B54" stop-opacity="0.19"/>
+      <stop offset="1" stop-color="#FF9B54" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.5" fill="#9FD8E8" opacity="0.09"/>
+    </pattern>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%">
+      <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#020811" flood-opacity="0.55"/>
+    </filter>
+    <clipPath id="frame">
+      <rect width="1280" height="420" rx="0"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="420" fill="url(#bg)"/>
+    <rect width="1280" height="420" fill="url(#grid)"/>
+    <circle cx="1115" cy="112" r="370" fill="url(#glowA)"/>
+    <circle cx="430" cy="400" r="280" fill="url(#glowB)"/>
+
+    <!-- Stylised road sweeping behind the chat cards. -->
+    <path d="M430 470 C610 388 740 430 854 355 C978 274 1002 110 1190 58" fill="none" stroke="url(#road)" stroke-width="78" stroke-linecap="round"/>
+    <path d="M430 470 C610 388 740 430 854 355 C978 274 1002 110 1190 58" fill="none" stroke="#FFC16A" stroke-opacity="0.58" stroke-width="3" stroke-dasharray="14 19" stroke-linecap="round"/>
+
+    <!-- Brand lockup: small truck mark. -->
+    <g transform="translate(72 56)">
+      <rect width="46" height="46" rx="13" fill="#FF9B54"/>
+      <path d="M9 13h17v20H9zM26 20h8l5 7v6H26z" fill="#0B1824"/>
+      <circle cx="17" cy="34" r="4" fill="#FFD08A" stroke="#0B1824" stroke-width="2"/>
+      <circle cx="34" cy="34" r="4" fill="#FFD08A" stroke="#0B1824" stroke-width="2"/>
+      <text x="60" y="29" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" letter-spacing="2.8" fill="#9ED8DE">ASTRBOT PLUGIN</text>
+    </g>
+
+    <text x="72" y="183" font-family="'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif" font-size="78" font-weight="800" letter-spacing="-2" fill="url(#brand)">AnyRoadMP</text>
+    <text x="76" y="252" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="44" font-weight="700" letter-spacing="3" fill="#F4FAFC">驾驶助手</text>
+
+    <rect x="306" y="211" width="180" height="42" rx="21" fill="#102E3D" stroke="#2C6171" stroke-width="1.5"/>
+    <circle cx="330" cy="232" r="5" fill="#43D7B4"/>
+    <text x="346" y="238" font-family="'Microsoft YaHei', 'PingFang SC', sans-serif" font-size="19" font-weight="600" fill="#BFE9EB">AstrBot 4.x</text>
+
+    <text x="76" y="316" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="24" fill="#B7CAD6">把服务器状态、路况和榜单，装进聊天窗口。</text>
+    <text x="78" y="372" font-family="Consolas, 'Cascadia Code', monospace" font-size="14" letter-spacing="2.2" fill="#6E9FB0">PUBLIC DATA  /  OPTIONAL OPEN API  /  MIT</text>
+
+    <!-- Decorative chat cards. Values are illustrative UI art, not live data. -->
+    <g filter="url(#shadow)">
+      <rect x="842" y="44" width="358" height="114" rx="24" fill="url(#cardA)" stroke="#2B6474" stroke-width="1.5"/>
+    </g>
+    <circle cx="879" cy="83" r="17" fill="#183F50"/>
+    <path d="M870 85l7-8h12l8 8M872 86v10h11V86M888 86v10h7V86" fill="none" stroke="#5AD9CB" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="908" y="81" font-family="'Microsoft YaHei', 'PingFang SC', sans-serif" font-size="17" font-weight="600" fill="#9EC6D3">AnyRoadMP 服务器</text>
+    <circle cx="1153" cy="76" r="5" fill="#4AD9B4"/>
+    <text x="1165" y="81" font-family="'Microsoft YaHei', 'PingFang SC', sans-serif" font-size="14" fill="#7FDCCB">实时</text>
+    <text x="875" y="133" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="34" font-weight="750" fill="#F4FCFF">asia-prod-1</text>
+    <g transform="translate(1090 104)">
+      <rect width="84" height="11" rx="5.5" fill="#214959"/>
+      <rect width="60" height="11" rx="5.5" fill="#FF9B54"/>
+      <rect y="18" width="84" height="11" rx="5.5" fill="#214959"/>
+      <rect width="74" height="11" rx="5.5" fill="#4AD9B4"/>
+    </g>
+
+    <g filter="url(#shadow)">
+      <rect x="898" y="180" width="326" height="182" rx="26" fill="url(#cardB)" stroke="#254A60" stroke-width="1.5"/>
+    </g>
+    <path d="M922 217h18v28h-18z" fill="none"/>
+    <rect x="922" y="225" width="8" height="18" rx="2" fill="#FF9B54"/>
+    <rect x="935" y="218" width="8" height="25" rx="2" fill="#FFD08A"/>
+    <rect x="948" y="210" width="7" height="33" rx="2" fill="#4AD9B4"/>
+    <text x="968" y="223" font-family="'Microsoft YaHei', 'PingFang SC', sans-serif" font-size="19" font-weight="700" fill="#F2FAFD">本周里程榜</text>
+    <text x="969" y="245" font-family="'Microsoft YaHei', 'PingFang SC', sans-serif" font-size="13" fill="#81AAB9">司机排行 · 第 1 页</text>
+
+    <g transform="translate(923 267)">
+      <circle cx="13" cy="11" r="12" fill="#FFD08A"/>
+      <text x="13" y="16" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-size="14" font-weight="800" fill="#6C431D">1</text>
+      <rect x="38" y="4" width="117" height="8" rx="4" fill="#D4E8F0"/>
+      <rect x="38" y="17" width="77" height="5" rx="2.5" fill="#42677B"/>
+      <rect x="174" y="9" width="64" height="8" rx="4" fill="#2B586C"/>
+      <rect x="219" y="9" width="21" height="8" rx="4" fill="#4AD9B4"/>
+    </g>
+    <g transform="translate(923 304)">
+      <circle cx="13" cy="11" r="12" fill="#B9D4E0"/>
+      <text x="13" y="16" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-size="14" font-weight="800" fill="#243E4D">2</text>
+      <rect x="38" y="4" width="106" height="8" rx="4" fill="#A9C5D2"/>
+      <rect x="38" y="17" width="83" height="5" rx="2.5" fill="#36586B"/>
+      <rect x="193" y="9" width="48" height="8" rx="4" fill="#2B586C"/>
+    </g>
+    <g transform="translate(923 340)">
+      <circle cx="13" cy="11" r="12" fill="#D98B58"/>
+      <text x="13" y="16" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-size="14" font-weight="800" fill="#4D2914">3</text>
+      <rect x="38" y="4" width="91" height="8" rx="4" fill="#8EAEBF"/>
+      <rect x="38" y="17" width="66" height="5" rx="2.5" fill="#36586B"/>
+      <rect x="207" y="9" width="36" height="8" rx="4" fill="#2B586C"/>
+    </g>
+
+    <g>
+      <rect x="770" y="292" width="186" height="57" rx="18" fill="#0E2B3B" stroke="#28596C" stroke-width="1.5"/>
+      <circle cx="798" cy="320" r="13" fill="#173F4E"/>
+      <path d="M790 322l6-7 5 5 5-8" fill="none" stroke="#FFB16D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="822" y="316" font-family="'Microsoft YaHei', 'PingFang SC', sans-serif" font-size="15" font-weight="600" fill="#D6EEF4">任务已更新</text>
+      <text x="822" y="336" font-family="'Microsoft YaHei', 'PingFang SC', sans-serif" font-size="12" fill="#75A7BA">任务</text>
+    </g>
+    <g>
+      <rect x="1054" y="354" width="152" height="44" rx="18" fill="#153B4C" stroke="#2D6874" stroke-width="1.5"/>
+      <text x="1073" y="382" font-family="'Microsoft YaHei', 'PingFang SC', sans-serif" font-size="15" font-weight="600" fill="#C7ECEE">查询 · 排行 · 路况</text>
+    </g>
+  </g>
+</svg>

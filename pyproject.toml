@@ -1,0 +1,24 @@
+# Ruff configuration shared by contributors and the optional local lint command.
+# Runtime code intentionally supports Python 3.10+, as declared in metadata.yaml.
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+src = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+ignore = [
+    "E501",   # Long Chinese messages and docstrings read better on one line.
+    "RUF001", # Full-width punctuation is intentional in user-facing Chinese text.
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The package defines its version constants before importing submodules that read them.
+"armp_bot/__init__.py" = ["E402"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

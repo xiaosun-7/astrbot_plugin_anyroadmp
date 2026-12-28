@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 虚拟环境与本机配置
+.venv/
+venv/
+env/
+.env
+.env.*
+*.local
+
+# 运行时数据与凭据：绝不提交
+bindings.json
+public_cache.json
+plugin_data/
+secrets/
+*.pem
+*.key
+*.p12
+
+# 构建产物
+build/
+dist/
+*.zip
+*.tar.gz
+
+# 编辑器与系统
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
