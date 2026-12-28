@@ -6,3 +6,11 @@ version: "1.0.0"
 author: "xiaosun-7"
 repo: https://github.com/xiaosun-7/astrbot_plugin_anyroadmp
 astrbot_version: ">=4.13,<5"
+category: utility
+tags:
+  - AnyRoadMP
+  - 路况查询
+  - 司机查询
+  - QQ机器人
+support_platforms:
+  - aiocqhttp
