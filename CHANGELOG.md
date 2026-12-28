@@ -6,7 +6,7 @@
 
 首个公开版本：把 AnyRoadMP 的高频查询做成一个安装即用、输出清楚、方便社区维护的 AstrBot 插件。
 
-本项目由 **xiaosun-7** 独立原创并维护；感谢 [BGYdook/AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot) 提供 AstrBot 社区插件的实现思路与交互参考。
+本项目由 **xiaosun** 独立原创并维护；感谢 [BGYdook/AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot) 提供 AstrBot 社区插件的实现思路与交互参考。
 
 ### 查询与聊天体验
 

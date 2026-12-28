@@ -13,7 +13,7 @@
 
 **让 AnyRoadMP 的服务器状态、实时路况、司机档案、排行榜和社区动态，都能在 AstrBot 聊天窗口里直接查到。**
 
-由 **xiaosun-7** 独立原创并维护。项目在 AstrBot 插件交互与工程组织上参考了 [BGYdook/AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot)，查询功能、业务分层与聊天体验均围绕 AnyRoadMP 的公开数据独立实现。
+由 **xiaosun** 独立原创并维护。项目在 AstrBot 插件交互与工程组织上参考了 [BGYdook/AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot)，查询功能、业务分层与聊天体验均围绕 AnyRoadMP 的公开数据独立实现。
 
 这是一个面向 [AnyRoadMP](https://anyroadmp.com/) 的 AstrBot 社区插件。无需登录、无需填写 API Key：安装后直接发送 `帮助` 就能开始使用。查询结果经过重新排版，为手机聊天界面优化；不会把大段原始 JSON 丢进群里。
 
@@ -283,7 +283,7 @@ ruff check . && ruff format --check .
 
 ## 致谢
 
-- **作者**：[xiaosun-7](https://github.com/xiaosun-7)：独立原创、功能设计、工程实现与维护。
+- **作者**：xiaosun（GitHub：[xiaosun-7](https://github.com/xiaosun-7)）：独立原创、功能设计、工程实现与维护。
 - **灵感参考**：[BGYdook/AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot)：AstrBot 插件交互与工程结构的学习参考。
 - [AnyRoadMP](https://anyroadmp.com/)：驾驶社区与公开数据服务。
 - [AstrBot](https://github.com/AstrBotDevs/AstrBot)：开放、易扩展的聊天机器人框架。

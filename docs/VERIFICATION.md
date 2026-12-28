@@ -132,7 +132,7 @@
 
 ## 5. 维护者发布前清单
 
-1. 仓库 `metadata.yaml` 已填写 `author`（xiaosun-7）与 `repo`（GitHub 仓库地址）；变更维护者时同步更新。
+1. 仓库 `metadata.yaml` 已填写 `author`（xiaosun）与 `repo`（GitHub 仓库地址）；变更维护者时同步更新。
 2. 推送仓库后确认 GitHub Actions **Tests** 为绿色。
 3. 在 AstrBot 4.x 中安装本插件（推荐先放 `data/plugins/astrbot_plugin_anyroadmp`），重载后在群聊或私聊直接试 `帮助`、`服务器`、`绑定 <司机号>`、`查询`、`查询 <司机号>`，无需先 `@` 或加前缀。启动预热在后台执行，刚重载后可稍等片刻再看命中速度；正常重载或停止时会保存未过期的公开快照。
 4. 如需开放 API：把私钥放到仓库外，配置 Key ID 与相对私钥路径，启用后测试搜索；切勿提交私钥。
