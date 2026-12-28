@@ -5,7 +5,7 @@
 首次提交 AstrBot 插件市场审核的版本。`1.0.0` 已被市场预留，按版本号不可重复使用的规则升级为 **1.0.1**；查询功能与此前版本一致。
 
 - 补齐插件市场分类（实用工具）、搜索标签与 QQ OneBot v11（`aiocqhttp`）适配器声明。
-- 插件作者名统一为 **xiaosun**，仓库继续由 GitHub 账号 [xiaosun-7](https://github.com/xiaosun-7) 维护。
+- 插件作者名统一为 **小孙**，仓库继续由 GitHub 账号 [xiaosun-7](https://github.com/xiaosun-7) 维护。
 - 打包发布资产与源码版本号保持一致。
 
 ## 1.0.0 - 2026-12-29
@@ -14,7 +14,7 @@
 
 首个公开版本：把 AnyRoadMP 的高频查询做成一个安装即用、输出清楚、方便社区维护的 AstrBot 插件。
 
-本项目由 **xiaosun** 独立原创并维护；感谢 [BGYdook/AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot) 提供 AstrBot 社区插件的实现思路与交互参考。
+本项目由 **小孙** 独立原创并维护；感谢 [BGYdook/AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot) 提供 AstrBot 社区插件的实现思路与交互参考。
 
 ### 查询与聊天体验
 

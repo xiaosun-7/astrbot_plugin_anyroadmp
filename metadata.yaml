@@ -3,7 +3,7 @@ display_name: AnyRoadMP 机器人
 desc: 在聊天里查询 AnyRoadMP 服务器、路况、司机资料、排行榜与活动；可选启用「更多搜索」按昵称找司机、按名称找车队。
 short_desc: AnyRoadMP 服务器与任务查询助手
 version: "1.0.1"
-author: "xiaosun"
+author: "小孙"
 repo: https://github.com/xiaosun-7/astrbot_plugin_anyroadmp
 astrbot_version: ">=4.13,<5"
 category: utility
