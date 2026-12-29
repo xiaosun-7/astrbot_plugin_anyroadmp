@@ -97,7 +97,7 @@
     <circle cx="82" cy="367" r="11" fill="#1A202A" stroke="#354050"/>
     <path d="M77.3 362.3l6.6 4.7-6.6 4.7z" fill="#FDE043"/>
     <text x="101" y="373" font-size="17" font-weight="700" fill="#FFFFFF">查询</text>
-    <text x="146" y="373" font-size="17" font-weight="700" fill="#FDE043">司机ID</text>
+    <text x="143" y="373" font-size="17" font-weight="700" fill="#FDE043">司机ID</text>
     <rect x="220" y="353" width="180" height="28" rx="14" fill="#11241D" stroke="#285541"/>
     <text x="310" y="372" text-anchor="middle" font-size="14.5" font-weight="600" fill="#A6F0D4">群里直接查，不用艾特</text>
   </g>
