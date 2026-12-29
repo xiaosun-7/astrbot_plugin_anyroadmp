@@ -1,3 +1,4 @@
 # 运行依赖：AstrBot 会在安装插件时处理。版本范围避免跨大版本破坏性变更。
 aiohttp>=3.9,<4
 cryptography>=42
+Pillow>=10.4,<14

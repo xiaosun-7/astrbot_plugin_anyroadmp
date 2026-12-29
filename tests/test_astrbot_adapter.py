@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import base64
 import importlib
 import re
 import sys
@@ -66,6 +67,16 @@ def _install_astrbot_stubs() -> None:
             assert cls.root is not None
             return cls.root / (plugin_name or "unknown")
 
+    class _Image:
+        """与 AstrBot Image.fromBytes 一致，用 base64:// 承载图片。"""
+
+        def __init__(self, file: str) -> None:
+            self.file = file
+
+        @classmethod
+        def fromBytes(cls, byte: bytes) -> _Image:
+            return cls("base64://" + base64.b64encode(byte).decode("ascii"))
+
     astrbot = types.ModuleType("astrbot")
     astrbot.__path__ = []
     api = types.ModuleType("astrbot.api")
@@ -74,6 +85,8 @@ def _install_astrbot_stubs() -> None:
     event = types.ModuleType("astrbot.api.event")
     event.AstrMessageEvent = object
     event.filter = _Filter()
+    message_components = types.ModuleType("astrbot.api.message_components")
+    message_components.Image = _Image
     star = types.ModuleType("astrbot.api.star")
     star.Context = object
     star.Star = _Star
@@ -84,6 +97,7 @@ def _install_astrbot_stubs() -> None:
             "astrbot": astrbot,
             "astrbot.api": api,
             "astrbot.api.event": event,
+            "astrbot.api.message_components": message_components,
             "astrbot.api.star": star,
         }
     )
@@ -110,20 +124,28 @@ class _FakeEvent:
     def plain_result(self, text: str) -> str:
         return text
 
+    def chain_result(self, chain: list[object]) -> list[object]:
+        return chain
+
 
 class _FakeService:
-    def __init__(self, reply: str = "查询结果", error: BaseException | None = None) -> None:
+    def __init__(
+        self, reply: str = "查询结果", error: BaseException | None = None, image_png: bytes | None = None
+    ) -> None:
         self.reply = reply
         self.error = error
+        self.image_png = image_png
         self.received: list[tuple[str, str]] = []
         self.closed = False
         self.warmup_started = False
 
-    async def handle_text(self, raw: str, binding_key: str) -> str:
+    async def handle_message(self, raw: str, binding_key: str) -> object:
+        from astrbot_plugin_anyroadmp.armp_bot.service import CommandReply
+
         self.received.append((raw, binding_key))
         if self.error is not None:
             raise self.error
-        return self.reply
+        return CommandReply(self.reply, self.image_png)
 
     async def close(self) -> None:
         self.closed = True
@@ -287,6 +309,30 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(replies), 1)
         self.assertNotIn("private-token", replies[0])
         self.assertIn("意外错误", replies[0])
+
+    async def test_png_reply_is_sent_as_a_real_base64_chain_component(self) -> None:
+        png = b"\x89PNG\r\n\x1a\nfake-card-for-adapter-contract"
+        plugin = main.AnyRoadMPPlugin(context=object(), config={})
+        plugin._service = _FakeService(reply="图片的文字备份", image_png=png)
+        replies = await self._collect(plugin, _FakeEvent("路况"))
+        self.assertEqual(len(replies), 1)
+        self.assertIsInstance(replies[0], list)
+        self.assertEqual(len(replies[0]), 1)
+        component = replies[0][0]
+        self.assertTrue(component.file.startswith("base64://"))
+        self.assertEqual(base64.b64decode(component.file.removeprefix("base64://")), png)
+
+    async def test_chain_result_failure_degrades_to_plain_text_without_losing_reply(self) -> None:
+        class _BrokenChainEvent(_FakeEvent):
+            def chain_result(self, chain: list[object]) -> list[object]:
+                raise RuntimeError("adapter cannot build chain")
+
+        plugin = main.AnyRoadMPPlugin(context=object(), config={})
+        plugin._service = _FakeService(reply="文字仍然可用", image_png=b"\x89PNG\r\n\x1a\n")
+        with patch.object(main.logger, "exception") as log_exception:
+            replies = await self._collect(plugin, _BrokenChainEvent("路况"))
+        self.assertEqual(replies, ["文字仍然可用"])
+        log_exception.assert_called_once()
 
 
 if __name__ == "__main__":

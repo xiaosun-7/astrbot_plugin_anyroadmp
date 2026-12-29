@@ -1,4 +1,4 @@
-"""聊天卡片排版回归测试：移动端菜单、简洁卡片、无分隔横杠与来源署名。"""
+"""聊天文字排版回归测试：移动端菜单、简洁卡片、无分隔横杠与来源署名。"""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class FormatterTests(unittest.TestCase):
             ),
         )
 
-    def test_help_and_version_have_no_attribution_footer(self) -> None:
+    def test_help_ends_without_version_while_version_command_still_reports_it(self) -> None:
         help_text = format_help()
         version_text = format_version()
         for output in (help_text, version_text):
@@ -59,7 +59,9 @@ class FormatterTests(unittest.TestCase):
             self.assertNotIn("数据来自", output)
         self.assertIn("查询 [司机号]", help_text)
         self.assertNotIn("/armp", help_text)
-        self.assertIn(f"v{__version__}", help_text)
+        self.assertNotIn(__version__, help_text)
+        self.assertNotIn("版本", help_text)
+        self.assertTrue(help_text.endswith("（需管理员配置API）"))
         self.assertIn(f"v{__version__}", version_text)
 
     def test_help_is_a_compact_single_column_mobile_layout(self) -> None:
@@ -103,8 +105,6 @@ class FormatterTests(unittest.TestCase):
                     "找车队 <关键词> · 按名称搜",
                     "车队 <标签> · 查看车队详情",
                     "（需管理员配置API）",
-                    "",
-                    f"v{__version__}",
                 ]
             ),
         )

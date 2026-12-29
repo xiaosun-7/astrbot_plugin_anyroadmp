@@ -7,6 +7,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +65,14 @@ _METRICS = {
     "point": "points",
     "pts": "points",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class CommandReply:
+    """一次命令回复：文字始终可用于降级，PNG 仅在图片卡片成功生成时存在。"""
+
+    text: str
+    image_png: bytes | None = None
 
 
 class AnyRoadMPService:
@@ -201,11 +210,25 @@ class AnyRoadMPService:
         if parsed is None:
             return ""
         try:
-            return await self.dispatch(parsed, binding_key)
+            return (await self._run(parsed, binding_key, with_images=False)).text
         except AnyRoadMPError as exc:
             return f"⚠️ {exc}"
 
+    async def handle_message(self, raw: str, binding_key: str) -> CommandReply:
+        """同 :meth:`handle_text`，但路况、位置、服务器三条命令附带图片卡片。"""
+
+        parsed = parse_command(raw)
+        if parsed is None:
+            return CommandReply("")
+        try:
+            return await self._run(parsed, binding_key, with_images=True)
+        except AnyRoadMPError as exc:
+            return CommandReply(f"⚠️ {exc}")
+
     async def dispatch(self, command: CommandInput, binding_key: str) -> str:
+        return (await self._run(command, binding_key, with_images=True)).text
+
+    async def _run(self, command: CommandInput, binding_key: str, *, with_images: bool) -> CommandReply:
         handlers: dict[str, Callable[[CommandInput, str], Any]] = {
             "help": self._help,
             "version": self._version,
@@ -213,12 +236,12 @@ class AnyRoadMPService:
             "unbind": self._unbind,
             "whoami": self._whoami,
             "profile": self._profile,
-            "location": self._location,
+            "location": lambda item, key: self._location(item, key, with_image=with_images),
             "ranking": self._ranking,
             "vtc_ranking": self._vtc_ranking,
             "rescue": self._rescue,
-            "servers": self._servers,
-            "traffic": self._traffic,
+            "servers": lambda item, key: self._servers(item, key, with_image=with_images),
+            "traffic": lambda item, key: self._traffic(item, key, with_image=with_images),
             "clock": self._clock_command,
             "events": self._events,
             "posts": self._posts,
@@ -232,7 +255,21 @@ class AnyRoadMPService:
         handler = handlers.get(command.command)
         if handler is None:
             raise InputError("暂不支持这条命令，发送「帮助」查看可用指令。")
-        return await handler(command, binding_key)
+        result = await handler(command, binding_key)
+        return result if isinstance(result, CommandReply) else CommandReply(str(result))
+
+    @staticmethod
+    async def _render_card(renderer_name: str, *args: Any, **kwargs: Any) -> bytes | None:
+        """在线程中绘制 PNG；缺字体、缺 Pillow 或绘制异常都只降级图片，不影响文字。"""
+
+        try:
+            from . import cards
+
+            renderer = getattr(cards, renderer_name)
+            return await asyncio.to_thread(renderer, *args, **kwargs)
+        except Exception as exc:
+            LOGGER.warning("AnyRoadMP 图片卡片不可用，已回退为文字：%s", type(exc).__name__)
+            return None
 
     # ------------------------------------------------------------------ static
     async def _help(self, command: CommandInput, key: str) -> str:
@@ -398,7 +435,7 @@ class AnyRoadMPService:
             text += "\n\n注：部分公开资料暂时没有取到，以上仅展示已获取的内容。"
         return text
 
-    async def _location(self, command: CommandInput, key: str) -> str:
+    async def _location(self, command: CommandInput, key: str, *, with_image: bool = True) -> CommandReply:
         number, binding = await self._resolve_driver(command.args, key)
         if binding is not None:
             driver_id, name = binding.driver_id, binding.name
@@ -414,7 +451,13 @@ class AnyRoadMPService:
                 await asyncio.gather(live_task, return_exceptions=True)
                 raise
             live = await live_task
-        return ui.format_driver_live(live, int(driver_id), name=name)
+        text = ui.format_driver_live(live, int(driver_id), name=name)
+        image = None
+        if with_image:
+            image = await self._render_card(
+                "render_location_card", live, int(driver_id), name=name, now_ms=self._now_ms()
+            )
+        return CommandReply(text, image)
 
     # ------------------------------------------------------------------ rankings
     @staticmethod
@@ -482,15 +525,26 @@ class AnyRoadMPService:
         )
 
     # ------------------------------------------------------------------ online
-    async def _servers(self, command: CommandInput, key: str) -> str:
+    async def _servers(self, command: CommandInput, key: str, *, with_image: bool = True) -> CommandReply:
         self._no_args(command.args, "用法：服务器")
-        return ui.format_servers(await self.client.servers())
+        payload = await self.client.servers()
+        text = ui.format_servers(payload)
+        image = await self._render_card("render_servers_card", payload) if with_image else None
+        return CommandReply(text, image)
 
-    async def _traffic(self, command: CommandInput, key: str) -> str:
+    async def _traffic(self, command: CommandInput, key: str, *, with_image: bool = True) -> CommandReply:
         self._no_args(command.args, "用法：路况")
         live, catalog = await asyncio.gather(self.client.live(), self.client.catalog())
         cities = catalog.get("cities") if isinstance(catalog, Mapping) else []
-        return ui.format_traffic(live, cities if isinstance(cities, list) else [], limit=6, now_ms=self._now_ms())
+        city_items = cities if isinstance(cities, list) else []
+        now_ms = self._now_ms()
+        text = ui.format_traffic(live, city_items, limit=6, now_ms=now_ms)
+        image = (
+            await self._render_card("render_traffic_card", live, city_items, limit=6, now_ms=now_ms)
+            if with_image
+            else None
+        )
+        return CommandReply(text, image)
 
     async def _clock_command(self, command: CommandInput, key: str) -> str:
         self._no_args(command.args, "用法：时间")

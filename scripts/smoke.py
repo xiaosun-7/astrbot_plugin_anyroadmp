@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from armp_bot import AnyRoadMPService, Settings, __version__, format_help  # noqa: E402
+from armp_bot import AnyRoadMPService, Settings, __version__, format_help, format_version  # noqa: E402
 
 READ_ONLY_COMMANDS = (
     "版本",
@@ -41,7 +41,14 @@ READ_ONLY_COMMANDS = (
 
 def check_offline() -> bool:
     help_text = format_help()
-    ok = bool(__version__) and __version__ in help_text and "查询 [司机号]" in help_text and "/armp" not in help_text
+    version_text = format_version()
+    ok = (
+        bool(__version__)
+        and __version__ in version_text
+        and __version__ not in help_text
+        and "查询 [司机号]" in help_text
+        and "/armp" not in help_text
+    )
     print(f"[{'PASS' if ok else 'FAIL'}] offline: v{__version__}, help {len(help_text)} chars")
     return ok
 

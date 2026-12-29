@@ -4,7 +4,7 @@
 都留在本包内，AstrBot 的 ``main.py`` 只负责事件接入。
 """
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 PLUGIN_NAME = "astrbot_plugin_anyroadmp"
 
 # 常量必须先于子模块导入定义：client 会读取 __version__。
@@ -20,7 +20,7 @@ from .errors import (
     UpstreamError,
 )
 from .formatters import format_help, format_version
-from .service import AnyRoadMPService
+from .service import AnyRoadMPService, CommandReply
 
 __all__ = [
     "PLUGIN_NAME",
@@ -28,6 +28,7 @@ __all__ = [
     "AnyRoadMPError",
     "AnyRoadMPService",
     "BindingError",
+    "CommandReply",
     "ConfigurationError",
     "InputError",
     "NotFoundError",

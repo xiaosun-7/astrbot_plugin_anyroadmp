@@ -12,9 +12,10 @@ from typing import Any
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.message_components import Image as MessageImage
 from astrbot.api.star import Context, Star, StarTools
 
-from .armp_bot import PLUGIN_NAME, AnyRoadMPService, Settings
+from .armp_bot import PLUGIN_NAME, AnyRoadMPService, CommandReply, Settings
 from .armp_bot.commands import (
     COMMAND_ENTRY_PATTERN,
     DIRECT_COMMAND_NAMES,
@@ -103,15 +104,23 @@ class AnyRoadMPPlugin(Star):
         if text is None:  # 正常不会发生；过滤器已确认是命令入口。
             text = "帮助"
         try:
-            reply = await service.handle_text(text, self._binding_key(event))
+            reply = await service.handle_message(text, self._binding_key(event))
         except AnyRoadMPError as exc:
-            reply = f"⚠️ {exc}"
+            reply = CommandReply(f"⚠️ {exc}")
         except Exception:
             logger.exception("AnyRoadMP 处理指令时发生未预期异常")
-            reply = "⚠️ 处理指令时发生了意外错误，请稍后再试或联系机器人管理员。"
+            reply = CommandReply("⚠️ 处理指令时发生了意外错误，请稍后再试或联系机器人管理员。")
 
-        if reply:
-            yield event.plain_result(reply)
+        if reply.image_png:
+            try:
+                image_reply = event.chain_result([MessageImage.fromBytes(reply.image_png)])
+            except Exception:
+                logger.exception("AnyRoadMP 图片回复构造失败，已改用文字发送")
+            else:
+                yield image_reply
+                return
+        if reply.text:
+            yield event.plain_result(reply.text)
 
     @filter.regex(COMMAND_ENTRY_PATTERN)
     async def handle_unmentioned_command(self, event: AstrMessageEvent) -> AsyncIterator[Any]:

@@ -194,8 +194,6 @@ def format_help(prefix: str = "") -> str:
             f"{p}找车队 <关键词> · 按名称搜",
             f"{p}车队 <标签> · 查看车队详情",
             "（需管理员配置API）",
-            "",
-            f"v{__version__}",
         ]
     )
 

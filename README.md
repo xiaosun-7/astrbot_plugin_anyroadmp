@@ -4,7 +4,7 @@
 </picture>
 
 <p>
-  <img alt="Version 1.0.1" src="https://img.shields.io/badge/version-1.0.1-2bb673?style=flat-square">
+  <img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-2bb673?style=flat-square">
   <a href="https://github.com/xiaosun-7/astrbot_plugin_anyroadmp/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/xiaosun-7/astrbot_plugin_anyroadmp/actions/workflows/tests.yml/badge.svg"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white">
   <img alt="AstrBot 4.x" src="https://img.shields.io/badge/AstrBot-4.x-4B8BBE?style=flat-square">
@@ -19,6 +19,16 @@
 
 > 非官方项目。公开数据来自 AnyRoadMP 网站的公开 JSON 接口；「更多搜索」通过其官方开放 API 提供。项目与 AnyRoadMP 官方、AstrBot 官方均无从属或背书关系。
 
+## 图片预览
+
+`路况`、`位置`、`服务器` 直接回复深色 PNG 卡片，手机上不用眯眼读坐标和列表。下面是在本机用真实公开数据渲染的示例；位置卡里的司机昵称与编号是排版用样本，不对应真实账号。
+
+<p align="center">
+  <img src="docs/assets/card-servers.png" width="31%" alt="服务器图片卡：当前在线司机 78 人，在线节点 1 / 1，附节点列表。">
+  <img src="docs/assets/card-traffic.png" width="31%" alt="路况图片卡：在线车辆 39 辆，热门城市估算排行与玩家分布说明。">
+  <img src="docs/assets/card-location.png" width="31%" alt="位置图片卡：司机实时位置、X/Z 坐标、朝向、北京时间与数据新鲜度。">
+</p>
+
 ---
 
 ## 功能亮点
@@ -26,6 +36,7 @@
 - **开箱即用，零配置查询。** 默认直连 `https://anyroadmp.com`，安装后即可查询公开资料；不开启「更多搜索」也能使用绝大多数功能。
 - **群聊免 `@` 直接查。** 直接发送 `查询 7021` 或 `帮助` 即可，不用先 `@` 机器人或加前缀；只接管开头命中指令的群消息，普通聊天不受影响。
 - **为高频查询提速。** 热点结果内存直出，过期后先回旧结果、后台刷新；启动时后台预热常用页面和最近绑定司机，重载后还能恢复尚未过期的公开缓存。详见[查询加速](#查询加速)。
+- **关键结果直接出图。** `服务器`、`路况`、`位置` 默认生成 1080 像素宽的深色 PNG 卡片，分别突出在线节点、城市车辆排行与司机坐标；图片在线程池中绘制，不阻塞聊天事件循环。缺少 Pillow 或中文字体时自动保留原来的文字回复。
 - **真正属于“你”的绑定。** 绑定按「平台适配器 + 发送者」保存。同一个人在同一个机器人下切换群聊或私聊仍能直接发送「查询」；群友之间互相看不到、也改不了对方的绑定。
 - **不只是把接口搬进聊天室。** 服务器在线人数、热门城市、游戏时间、司机档案、驾照与信誉、各类榜单、活动详情、公告、任务、主播和机构都有专门的中文排版。
 - **只做只读查询。** 所有命令都是 GET 查询，不包含注册、下单、付款或修改账号资料。本地持久化的是你自己的司机号绑定，以及可关闭的公开查询缓存。
@@ -81,7 +92,7 @@
 | `找车队 <名称关键词>` | 按名称关键词搜索车队 |
 | `车队 <标签>` | 按标签查看车队详情，例如 `车队 CITG` |
 
-> 输出适合纯文本聊天。不同 AstrBot 版本或平台可能对换行、Emoji 宽度显示略有差异，功能不受影响。
+> `服务器`、`路况`、`位置` 默认回复图片；图片不可用时回退为同内容的文字。其余命令继续使用适合纯文本聊天的排版，不同客户端上的换行与 Emoji 宽度可能略有差异。
 
 ## 安装
 
@@ -89,7 +100,8 @@
 
 - AstrBot `4.13` 及以上、`5` 以下（`metadata.yaml` 中已声明）。
 - Python `3.10` 或更新版本。
-- 运行依赖：`aiohttp>=3.9,<4`、`cryptography>=42`，见 [`requirements.txt`](requirements.txt)。
+- 运行依赖：`aiohttp>=3.9,<4`、`cryptography>=42`、`Pillow>=10.4,<14`，见 [`requirements.txt`](requirements.txt)。
+- 图片卡片需要中文字体：Windows 通常自带微软雅黑，无需额外步骤；Debian/Ubuntu 可执行 `sudo apt-get install fonts-noto-cjk`。也可用 `ANYROADMP_CARD_FONT_BOLD`、`ANYROADMP_CARD_FONT_REGULAR` 指向自定义的粗体、常规字体文件；找不到字体时仍可查询，只是回复文字卡片。
 
 ### 方式一：放入插件目录（推荐先这样本地运行）
 
@@ -226,18 +238,19 @@ astrbot_plugin_anyroadmp/
 │   ├── cache.py                # TTL、过期无感刷新、single-flight、快照与失败冷却
 │   ├── bindings.py             # 按用户隔离的原子 JSON 绑定存储
 │   ├── formatters.py           # 聊天友好的中文卡片与排版
+│   ├── cards.py                # 路况、位置、服务器的 PNG 卡片（懒加载 Pillow）
 │   └── service.py              # 命令分发、并发编排、绑定后预热与生命周期
 ├── scripts/smoke.py            # 只读联网冒烟与离线检查
 ├── tests/                      # 标准库 unittest，无需 pytest
-├── docs/                       # 矢量横幅、验收记录
+├── docs/                       # 矢量横幅、PNG 卡片预览、验收记录
 └── .github/workflows/tests.yml # Python 3.10 / 3.12 / 3.13 CI
 ```
 
-调用链很短：`main.py` 把 AstrBot 事件转换为 `(指令文本, 绑定键)`，交给 `AnyRoadMPService`；业务层通过 `AnyRoadMPClient` 取数据，再由 `formatters` 生成纯文本。需要接入其他机器人框架时，复用 `armp_bot` 即可，不必依赖 AstrBot 的事件对象。
+调用链很短：`main.py` 把 AstrBot 事件转换为 `(指令文本, 绑定键)`，交给 `AnyRoadMPService`；业务层通过 `AnyRoadMPClient` 取数据，再由 `formatters` 生成文字、由 `cards` 生成 PNG，封装为 `CommandReply(text, image_png)`。适配层优先发送图片，构造失败则发送随附文字；`handle_text()` 保留无图片依赖的纯文字入口。需要接入其他机器人框架时，复用 `armp_bot` 即可，不必依赖 AstrBot 的事件对象。
 
 ## 本地开发与测试
 
-运行测试需要 Python 3.10+ 与 [`requirements.txt`](requirements.txt) 中的依赖。测试运行器是标准库 `unittest`，无需 pytest；签名测试只用运行时临时生成的密钥验证 Ed25519，不会读取你的真实私钥。适配层测试使用轻量 AstrBot 接口替身，不会启动完整 AstrBot、数据库或真实聊天账号。
+运行测试需要 Python 3.10+、[`requirements.txt`](requirements.txt) 中的依赖与任一中文字体（CI 安装 `fonts-noto-cjk`）。测试运行器是标准库 `unittest`，无需 pytest；签名测试只用运行时临时生成的密钥验证 Ed25519，不会读取你的真实私钥。图片测试用 Pillow 真正绘制并校验 PNG 尺寸、城市估算与失败降级；适配层测试使用轻量 AstrBot 接口替身，不会启动完整 AstrBot、数据库或真实聊天账号。
 
 ```bash
 # 先安装运行依赖，再运行全部单元测试与适配层契约测试
@@ -276,7 +289,7 @@ ruff check . && ruff format --check .
 
 - **公开数据不等于稳定 SDK。** 零配置查询依赖网站当前公开 JSON；若上游改字段或下线路径，插件会给出可读错误而不是崩溃，并需要在后续版本适配。开放 API 则按签名协议单独调用。
 - **只读是刻意设计。** 当前版本不包含写入型开放 API；签名通道也显式拒绝非 GET 请求，减少把高风险操作误暴露给群聊的可能。
-- **不是图片渲染器。** 输出是纯文本卡片，兼容面更广，不依赖浏览器、字体或 Canvas；因此不同客户端上 Emoji 宽度会有细微差别。
+- **图片仅覆盖三条最适合读图的结果。** `服务器`、`路况`、`位置` 使用 Pillow 本地绘制，不依赖浏览器或外部图片服务；其余命令保留可复制、可转发的纯文本。位置卡只是坐标与朝向示意，不是实景地图；路况卡是按最近城市估算的玩家分布，不代表道路拥堵或事故。
 - **绑定不跨平台。** 从 QQ 换到另一个平台会被视为另一位用户，需要在那边单独绑定一次。这是为了避免仅凭公开司机号冒充他人或让群友共享绑定。
 - **开放 API 能力取决于账号权限。** 插件按官方文档实现签名、只读调用与鉴权错误提示，并用临时密钥验证了签名可离线验签；当前版本没有使用真实开放 API 凭据做线上验收，能否使用「找司机」「找车队」等命令取决于你的 Key 是否获批以及上游开放范围。
 - **许可证是 MIT。** 你可以修改、再分发或用于自己的机器人，请保留版权与许可声明；请同时遵守 AnyRoadMP 的服务条款和 AstrBot 的插件规范。
