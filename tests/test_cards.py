@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from armp_bot import AnyRoadMPService, Settings, cards
 
@@ -62,6 +62,28 @@ LIVE = {
     "clock": {"hour": 10, "minute": 19},
 }
 
+EUROPE_CITIES = [
+    {"name": "远东海滨", "x": 123000, "z": -23400},  # lon 45.9，刚好超出底图东界
+    {"name": "塞尔福斯", "x": -70767.24, "z": -96442.47},
+    {"name": "巴黎", "x": -30494.9, "z": 6998.4},
+    {"name": "AnyRoadMP HQ", "x": -4833.1, "z": 5602.5},
+]
+
+EUROPE_LIVE = {
+    "ts": TIMESTAMP_MS,
+    "server": "europe-prod-2",
+    "trucks": [
+        [20001, -70767.24, -96442.47, 0.5],
+        [20002, -70600.0, -96300.0, 1.2],
+        [20003, -4833.1, 5602.5, 0.0],
+        [20004, -30494.9, 6998.4, 0.0],
+        [20005, 123000, -23400, 0.0],
+        ["bad", "x", "z"],
+    ],
+    "weather": None,
+    "clock": {"hour": 10, "minute": 19},
+}
+
 
 def _png_size(png: bytes) -> tuple[int, int]:
     assert png.startswith(PNG_MAGIC)
@@ -94,12 +116,107 @@ class CardRenderingTests(unittest.TestCase):
 
     def test_traffic_card_is_complete_png_with_expected_height(self) -> None:
         png = cards.render_traffic_card(LIVE, CITIES, now_ms=TIMESTAMP_MS + 8000)
-        # 三行：704 + 52 + 3×106 = 1074；提示框底部 1234，再留 64。
-        self.assertEqual(_png_size(png), (1080, 1298))
+        # 欧洲地图底边 862；三行列表：968 + 52 + 3×106 = 1338；提示框底部 1498，再留 64。
+        self.assertEqual(_png_size(png), (1080, 1562))
         with self.assertRaises(cards.CardRenderError):
             cards.render_traffic_card(dict(LIVE, trucks=[]), CITIES)
         with self.assertRaises(cards.CardRenderError):
             cards.render_traffic_card(LIVE, [{"name": "坐标缺失"}])
+
+    def test_traffic_card_draws_only_europe_hotspots_with_expected_styles(self) -> None:
+        hotspots = cards._traffic_hotspots(EUROPE_LIVE, EUROPE_CITIES)
+        self.assertEqual(
+            [(name, count) for name, count, _, _ in hotspots], [("塞尔福斯", 2), ("巴黎", 1), ("AnyRoadMP HQ", 1)]
+        )
+        self.assertAlmostEqual(hotspots[0][2], -20.8487, places=4)
+        self.assertAlmostEqual(hotspots[0][3], 63.7879, places=4)
+        self.assertNotIn("远东海滨", [name for name, *_ in hotspots])
+        with self.assertRaises(cards.CardRenderError):
+            cards._traffic_hotspots(dict(EUROPE_LIVE, trucks=[]), EUROPE_CITIES)
+        self.assertEqual(cards._hotspot_style(42, 42), (cards._JAM, 16, 43))
+        self.assertEqual(cards._hotspot_style(5, 42), (cards._EMBER, 11, 31))
+        self.assertEqual(cards._hotspot_style(3, 42), (cards._BRAND, 8, 23))
+        self.assertEqual(cards._hotspot_style(1, 42), (cards._SPARSE, 4, 15))
+        # 四行榜单（含一辆图上范围外的公开车辆），地图展示只包含欧洲范围热区。
+        self.assertEqual(_png_size(cards.render_traffic_card(EUROPE_LIVE, EUROPE_CITIES)), (1080, 1668))
+
+    def test_official_projections_cover_known_cities_and_reject_bad_coordinates(self) -> None:
+        self.assertEqual(cards._game_to_geo(16660, 4150), (14.999999999999998, 49.99999999999999))
+        samples = {
+            "Selfoss": (-70767.24, -96442.47, -20.8487, 63.7879),
+            "AnyRoadMP HQ": (-4833.1, 5602.5, 9.08703, 49.58797),
+            "Paris": (-30494.9, 6998.4, 2.19939, 48.75791),
+            "Helsinki": (44357.5, -55531.1, 24.84719, 60.19018),
+        }
+        for name, (x, z, expected_lon, expected_lat) in samples.items():
+            with self.subTest(name=name):
+                position = cards._game_to_geo(x, z)
+                self.assertIsNotNone(position)
+                assert position is not None
+                self.assertAlmostEqual(position[0], expected_lon, places=4)
+                self.assertAlmostEqual(position[1], expected_lat, places=4)
+        self.assertIsNone(cards._game_to_geo(0, 1e308))
+
+    def test_cards_use_clean_gradient_and_bundled_europe_map(self) -> None:
+        image, _ = cards._new_card(420)
+        # 旧版在顶部叠加两枚大圆弧和半透明水印；现在同一行的左右像素只随纵向渐变。
+        self.assertEqual(image.getpixel((0, 0)), image.getpixel((cards.WIDTH - 1, 0)))
+        self.assertEqual(image.getpixel((0, 419)), image.getpixel((cards.WIDTH - 1, 419)))
+        self.assertNotEqual(image.getpixel((0, 0)), image.getpixel((0, 419)))
+        basemap = cards._europe_map_asset()
+        self.assertEqual(basemap.mode, "RGBA")
+        self.assertEqual(basemap.size, (936, 520))
+        self.assertEqual(basemap.getpixel((0, 0))[3], 0)
+        self.assertEqual(basemap.getpixel((468, 260))[3], 255)
+
+    def test_header_keeps_official_logo_and_status_only(self) -> None:
+        image, draw = cards._new_card(220)
+        calls: list[str] = []
+        original = cards.ImageDraw.ImageDraw.text
+
+        def record_text(self: ImageDraw.ImageDraw, *args: object, **kwargs: object) -> object:
+            calls.append(str(args[1]))
+            return original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+        with patch.object(cards.ImageDraw.ImageDraw, "text", new=record_text):
+            cards._draw_header(image, draw, "状态在线", cards._OK)
+        self.assertEqual(calls, ["状态在线"])
+        self.assertNotIn("驾驶助手", calls)
+
+    def test_capsule_labels_use_actual_glyph_center(self) -> None:
+        cases = (("状态在线", 26, True), ("推荐", 23, True), ("在线车辆", 24, False), ("密集", 22, False))
+        for text, size, bold in cases:
+            with self.subTest(text=text):
+                image = Image.new("RGB", (260, 120), (0, 0, 0))
+                draw = cards.ImageDraw.Draw(image)
+                box = cards._draw_centered_text(draw, 130.25, 60.5, text, cards._font(size, bold), (255, 255, 255))
+                self.assertLessEqual(abs((box[0] + box[2]) / 2 - 130.25), 0.5)
+                self.assertLessEqual(abs((box[1] + box[3]) / 2 - 60.5), 0.5)
+                self.assertEqual(image.getbbox(), box)
+
+    def test_server_tags_share_the_visible_id_center(self) -> None:
+        measured: list[tuple[str, float]] = []
+        original = cards._draw_centered_text
+
+        def capture_center(
+            draw: ImageDraw.ImageDraw, center_x: float, center_y: float, text: str, *args: object, **kwargs: object
+        ):
+            measured.append((text, center_y))
+            return original(draw, center_x, center_y, text, *args, **kwargs)  # type: ignore[arg-type]
+
+        with patch.object(cards, "_draw_centered_text", side_effect=capture_center):
+            cards.render_servers_card({"total": 78, "servers": SERVERS["servers"][:1]})
+
+        id_bbox = ImageDraw.Draw(Image.new("RGB", (1080, 914))).textbbox(
+            (164, 712 + 81), "asia-prod-1", font=cards._font(27)
+        )
+        id_center = (id_bbox[1] + id_bbox[3]) / 2
+        tag_centers = [(label, center_y) for label, center_y in measured if label in {"推荐", "亚洲"}]
+        self.assertEqual([label for label, _ in tag_centers], ["推荐", "亚洲"])
+        for label, target_center_y in tag_centers:
+            with self.subTest(label=label):
+                self.assertAlmostEqual(target_center_y, id_center)
+                self.assertAlmostEqual(target_center_y, 814.5)
 
     def test_location_online_and_missing_are_both_images(self) -> None:
         online = cards.render_location_card(LIVE, 10086, name="公路巡航者", now_ms=TIMESTAMP_MS + 8000)
@@ -178,6 +295,44 @@ class ServiceImageTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(cards, "render_traffic_card", side_effect=AssertionError("unexpected render")):
             text = await self.service.handle_text("路况", "bot-a:user-1")
         self.assertIn("AnyRoadMP 路况简报", text)
+
+    async def test_each_display_setting_switches_only_its_own_command_to_text(self) -> None:
+        cases = (
+            ("display_servers", "服务器", "render_servers_card"),
+            ("display_traffic", "路况", "render_traffic_card"),
+            ("display_location", "位置 10086", "render_location_card"),
+        )
+        for setting, raw, renderer in cases:
+            with self.subTest(setting=setting):
+                service = AnyRoadMPService(
+                    Settings.from_mapping({setting: "文字展示"}),
+                    client=self.client,
+                    base_dir=Path(self._tmp.name),
+                )
+                with patch.object(cards, renderer, side_effect=AssertionError("unexpected render")):
+                    reply = await service.handle_message(raw, "bot-a:user-1")
+                self.assertIsNone(reply.image_png)
+                self.assertTrue(reply.text)
+
+    async def test_mixed_display_modes_are_honored_per_command(self) -> None:
+        service = AnyRoadMPService(
+            Settings.from_mapping(
+                {"display_servers": "图片展示", "display_traffic": "文字展示", "display_location": "文字展示"}
+            ),
+            client=self.client,
+            base_dir=Path(self._tmp.name),
+        )
+        servers = await service.handle_message("服务器", "bot-a:user-1")
+        self.assertIsNotNone(servers.image_png)
+        self.assertIn("🚛 AnyRoadMP 服务器", servers.text)
+        with patch.object(cards, "render_traffic_card", side_effect=AssertionError("unexpected render")):
+            traffic = await service.handle_message("路况", "bot-a:user-1")
+        self.assertIsNone(traffic.image_png)
+        self.assertIn("AnyRoadMP 路况简报", traffic.text)
+        with patch.object(cards, "render_location_card", side_effect=AssertionError("unexpected render")):
+            location = await service.handle_message("位置 10086", "bot-a:user-1")
+        self.assertIsNone(location.image_png)
+        self.assertIn("在线位置", location.text)
 
     async def test_card_work_runs_off_the_event_loop_thread(self) -> None:
         original = cards.render_servers_card

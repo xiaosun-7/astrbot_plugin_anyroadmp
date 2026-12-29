@@ -1,7 +1,8 @@
 """路况、司机位置与服务器状态的图片卡片。
 
-这里只做数据展示：不绘制真实地图，也不推断游戏未公开的信息。Pillow 与中文字体
-仅在真正渲染时加载；桌面端缺依赖或缺字体时由业务层自动退回同内容的文字卡片。
+路况卡的欧洲底图来自随包分发的 Natural Earth 公版边界；玩家热区由公开车辆坐标
+估算，不表示道路级拥堵。Pillow 与中文字体仅在真正渲染时加载，缺依赖或缺字体时
+由业务层自动退回同内容的文字卡片。
 """
 
 from __future__ import annotations
@@ -24,19 +25,41 @@ WIDTH = 1080
 MARGIN = 72
 Color = tuple[int, int, int]
 
-_BG_TOP: Color = (8, 15, 28)
-_BG_BOTTOM: Color = (15, 28, 45)
-_PANEL: Color = (19, 33, 54)
-_PANEL_ALT: Color = (24, 41, 65)
-_BORDER: Color = (40, 62, 92)
-_TRACK: Color = (28, 45, 68)
-_TEXT: Color = (242, 247, 252)
-_MUTED: Color = (153, 173, 196)
-_DIM: Color = (102, 125, 151)
-_AMBER: Color = (255, 183, 88)
-_CYAN: Color = (91, 210, 235)
-_MINT: Color = (93, 223, 174)
-_BLUE: Color = (137, 161, 255)
+# 官网 https://anyroadmp.com/ 的品牌色板；深色底、官方黄、暖橙，少量在线绿。
+_BG_TOP: Color = (10, 10, 13)  # --ink #0A0A0D
+_BG_BOTTOM: Color = (18, 18, 23)
+_PANEL: Color = (19, 19, 24)  # --panel-2 #131318
+_PANEL_ALT: Color = (26, 26, 32)  # --panel-3 #1A1A20
+_BORDER: Color = (38, 38, 44)  # --sep #26262C
+_TRACK: Color = (34, 34, 40)
+_TEXT: Color = (242, 243, 247)  # --paper #F2F3F7
+_MUTED: Color = (184, 184, 190)
+_DIM: Color = (118, 119, 127)
+_BRAND: Color = (253, 224, 67)  # --brand #FDE043
+_BRAND_DEEP: Color = (252, 208, 20)  # --brand-deep #FCD014
+_BRAND_ON: Color = (20, 20, 20)  # --on-brand #141414
+_OK: Color = (88, 209, 88)  # --ok #58D158
+_WARN: Color = (255, 179, 92)  # --warn #FFB35C
+_EMBER: Color = (255, 122, 47)  # --ember #FF7A2F
+_AMBER = _BRAND
+_CYAN = _WARN
+_MINT = _OK
+_BLUE = _EMBER
+_JAM: Color = (255, 90, 82)  # 官网事件红，用于车辆最密集的示意点
+_SPARSE: Color = (102, 201, 223)  # 官网 AI 交通青，用于疏朗点位
+
+# 路况卡的欧洲示意图。范围与 scripts/build_map_asset.py 保持一致。
+_MAP_LEFT, _MAP_TOP, _MAP_WIDTH, _MAP_HEIGHT = MARGIN, 342, 936, 520
+_MAP_RIGHT, _MAP_BOTTOM = _MAP_LEFT + _MAP_WIDTH, _MAP_TOP + _MAP_HEIGHT
+_MAP_WEST, _MAP_EAST, _MAP_SOUTH, _MAP_NORTH = -25.0, 45.0, 34.0, 72.0
+_MERC_RADIUS = 6370997.0
+_MERC_WORLD = _MERC_RADIUS * math.pi / 180.0
+_MERC_Y = math.log(math.cos(37 * math.pi / 180) / math.cos(65 * math.pi / 180)) / math.log(
+    math.tan(math.pi / 4 - 37 * math.pi / 360) / math.tan(math.pi / 4 - 65 * math.pi / 360)
+)
+_MERC_Q = math.cos(37 * math.pi / 180) / (_MERC_Y * math.tan(math.pi / 4 - 37 * math.pi / 360) ** _MERC_Y)
+_MERC_B = _MERC_RADIUS * _MERC_Q * math.tan(math.pi / 4 - 50 * math.pi / 360) ** _MERC_Y
+_MERC_X_RATE, _MERC_Y_RATE = -0.000171570875, 0.0001729241463
 
 
 class CardRenderError(RuntimeError):
@@ -119,6 +142,38 @@ def _fit_font(
     return _font(minimum, bold)
 
 
+def _draw_centered_text(
+    draw: ImageDraw.ImageDraw,
+    center_x: float,
+    center_y: float,
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    fill: Color,
+    *,
+    horizontal: str = "center",
+) -> tuple[int, int, int, int]:
+    """按字形实际边界放置文字，使胶囊内的文字在视觉上水平、垂直居中。
+
+    Pillow 的 ``mm`` / ``lm`` 锚点按字体度量中线定位；微软雅黑等字体的中文
+    字形在基线上方占位不同，直接用锚点会让胶囊文字偏低。这里先取紧贴
+    字形的边界，再按边界的几何中心反推绘制位置；返回最终像素边界便于测试。
+    """
+
+    left, top, right, bottom = draw.textbbox((0, 0), text, font=font, anchor="lt")
+    if horizontal == "left":
+        offset_x = -left
+    elif horizontal == "right":
+        offset_x = -right
+    elif horizontal == "center":
+        offset_x = -(left + right) / 2
+    else:
+        raise ValueError(f"unknown horizontal alignment: {horizontal}")
+    x = round(center_x + offset_x)
+    y = round(center_y - (top + bottom) / 2)
+    draw.text((x, y), text, font=font, fill=fill, anchor="lt")
+    return x + left, y + top, x + right, y + bottom
+
+
 def _panel(
     draw: ImageDraw.ImageDraw,
     box: tuple[int, int, int, int],
@@ -131,61 +186,70 @@ def _panel(
     draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
 
 
+@lru_cache(maxsize=8)
+def _brand_asset(filename: str, height: int) -> Image.Image:
+    """加载随插件分发的官方透明品牌图，并按目标高度等比缩放。"""
+
+    path = Path(__file__).with_name("assets") / filename
+    try:
+        with Image.open(path) as source:
+            logo = source.convert("RGBA")
+    except OSError as exc:
+        raise CardRenderError("缺少官方品牌素材，请重新安装完整的插件包") from exc
+    width = max(1, round(logo.width * height / logo.height))
+    return logo.resize((width, height), Image.Resampling.LANCZOS)
+
+
 def _new_card(height: int) -> tuple[Image.Image, ImageDraw.ImageDraw]:
     image = Image.new("RGB", (WIDTH, height), _BG_TOP)
     draw = ImageDraw.Draw(image)
     for y in range(height):
         t = y / max(1, height - 1)
         draw.line((0, y, WIDTH, y), fill=_mix(_BG_TOP, _BG_BOTTOM, t))
-
-    # 低对比度的暖色与冷色环境光，让深色背景有层次但不会干扰正文。
-    overlay = Image.new("RGBA", (WIDTH, height), (0, 0, 0, 0))
-    glow = ImageDraw.Draw(overlay)
-    glow.ellipse((-330, -340, 520, 390), fill=(255, 166, 74, 30))
-    glow.ellipse((WIDTH - 450, -420, WIDTH + 300, 390), fill=(69, 191, 225, 24))
-    for row in range(4):
-        for column in range(7):
-            x = WIDTH - 318 + column * 27
-            y = 176 + row * 27
-            glow.ellipse((x, y, x + 4, y + 4), fill=(151, 190, 219, 44))
-    image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
     return image, ImageDraw.Draw(image)
 
 
-def _draw_header(draw: ImageDraw.ImageDraw, pill_label: str, pill_color: Color) -> None:
-    """统一顶栏：路线标志、品牌与右侧状态胶囊。"""
+def _draw_header(image: Image.Image, draw: ImageDraw.ImageDraw, pill_label: str, pill_color: Color) -> None:
+    """统一顶栏：左侧仅保留官网原始字标，右侧状态胶囊按实际字形居中。"""
 
-    x, y, size = MARGIN, 66, 72
-    draw.rounded_rectangle((x, y, x + size, y + size), radius=22, fill=_AMBER)
-    dark = _BG_TOP
-    draw.line(
-        ((x + 19, y + 54), (x + 30, y + 38), (x + 41, y + 38), (x + 53, y + 18)), fill=dark, width=8, joint="curve"
-    )
-    draw.line(((x + 28, y + 51), (x + 36, y + 42)), fill=_AMBER, width=4, joint="curve")
-
-    brand_x = MARGIN + size + 23
-    brand_font = _font(34, True)
-    draw.text((brand_x, 77), "AnyRoadMP", font=brand_font, fill=_TEXT)
-    brand_width = draw.textlength("AnyRoadMP", font=brand_font)
-    draw.text((brand_x + brand_width + 22, 84), "驾驶助手", font=_font(25), fill=_DIM)
+    logo = _brand_asset("armp-horizontal.png", 82)
+    logo_left = MARGIN - 8
+    image.paste(logo, (logo_left, 61), logo)
 
     label_font = _font(26, True)
-    label_width = draw.textlength(pill_label, font=label_font)
-    pill_width = int(label_width + 66)
-    left, top, right, bottom = WIDTH - MARGIN - pill_width, 69, WIDTH - MARGIN, 121
+    label_box = draw.textbbox((0, 0), pill_label, font=label_font, anchor="lt")
+    label_width = label_box[2] - label_box[0]
+    dot_size, gap, padding, pill_height = 12, 12, 22, 52
+    pill_width = padding * 2 + dot_size + gap + label_width
+    center_y = 61 + logo.height // 2
+    left, right = WIDTH - MARGIN - pill_width, WIDTH - MARGIN
+    top, bottom = center_y - pill_height // 2, center_y + pill_height // 2
     draw.rounded_rectangle(
         (left, top, right, bottom),
-        radius=26,
+        radius=pill_height // 2,
         fill=_mix(_PANEL, pill_color, 0.13),
         outline=_mix(_PANEL, pill_color, 0.42),
         width=2,
     )
-    draw.ellipse((left + 24, 89, left + 36, 101), fill=pill_color)
-    draw.text((left + 48, 83), pill_label, font=label_font, fill=_mix(pill_color, _TEXT, 0.6))
+    dot_left = left + padding
+    draw.ellipse(
+        (dot_left, center_y - dot_size // 2, dot_left + dot_size, center_y + dot_size // 2),
+        fill=pill_color,
+    )
+    _draw_centered_text(
+        draw,
+        dot_left + dot_size + gap,
+        center_y,
+        pill_label,
+        label_font,
+        _mix(pill_color, _TEXT, 0.6),
+        horizontal="left",
+    )
 
 
 def _draw_titles(draw: ImageDraw.ImageDraw, title: str, subtitle: str) -> None:
     draw.text((MARGIN, 174), title, font=_font(65, True), fill=_TEXT)
+    draw.rounded_rectangle((MARGIN + 2, 258, MARGIN + 82, 261), radius=1, fill=_BRAND)
     draw.text((MARGIN + 1, 267), subtitle, font=_font(30), fill=_MUTED)
 
 
@@ -242,7 +306,7 @@ def render_servers_card(payload: Mapping[str, Any]) -> bytes:
     online = [item for item in servers if item.get("online")]
     total_drivers = ui._int(payload.get("total"), sum(ui._int(item.get("drivers")) for item in online))
     pill_color = _MINT if online else _DIM
-    _draw_header(draw, "状态在线" if online else "全部离线", pill_color)
+    _draw_header(image, draw, "状态在线" if online else "全部离线", pill_color)
     _draw_titles(draw, "服务器在线状态", "查看当前公开节点与在线司机")
 
     _panel(draw, (MARGIN, 342, WIDTH - MARGIN, 606), radius=36)
@@ -300,17 +364,26 @@ def render_servers_card(payload: Mapping[str, Any]) -> bytes:
         region = ui.REGION_LABELS.get(str(item.get("region")), str(item.get("region") or ""))
         if region:
             tags.append((ui._cut(region, 8, ""), _CYAN))
+        # 标签与下一行的节点 ID 共用视觉中心；不能只按胶囊自身居中，否则整组会偏高。
+        tag_top, tag_bottom = top + 86, top + 119
         for label, color in tags:
             label_width = int(draw.textlength(label, font=tags_font))
             chip_width = label_width + 26
             if chip_x + chip_width > 830:
                 break
             draw.rounded_rectangle(
-                (chip_x, top + 78, chip_x + chip_width, top + 111),
+                (chip_x, tag_top, chip_x + chip_width, tag_bottom),
                 radius=17,
                 fill=_mix(_PANEL, color, 0.17),
             )
-            draw.text((chip_x + 13, top + 82), label, font=tags_font, fill=_mix(color, _TEXT, 0.38))
+            _draw_centered_text(
+                draw,
+                chip_x + chip_width / 2,
+                (tag_top + tag_bottom) / 2,
+                label,
+                tags_font,
+                _mix(color, _TEXT, 0.38),
+            )
             chip_x += chip_width + 10
 
         if is_online:
@@ -331,9 +404,11 @@ def render_servers_card(payload: Mapping[str, Any]) -> bytes:
 
 
 # --------------------------------------------------------------------------- traffic
-def _traffic_snapshot(
-    live: Mapping[str, Any], cities: Sequence[Mapping[str, Any]], limit: int
-) -> tuple[str, int, list[tuple[str, int]], float | None]:
+def _traffic_counts(
+    live: Mapping[str, Any], cities: Sequence[Mapping[str, Any]]
+) -> tuple[list[Mapping[str, Any]], dict[int, int], str, int, float | None]:
+    """把每辆公开车辆归到最近的有坐标城市；只用于位置分布估算。"""
+
     trucks = live.get("trucks") if isinstance(live, Mapping) else None
     if not isinstance(trucks, list) or not trucks:
         raise CardRenderError("当前没有在线车辆可供绘图")
@@ -356,6 +431,14 @@ def _traffic_snapshot(
             key=lambda i: (ui._n(usable[i].get("x")) - x) ** 2 + (ui._n(usable[i].get("z")) - z) ** 2,
         )
         counts[nearest] = counts.get(nearest, 0) + 1
+    server = str(live.get("server") or "当前服务器")
+    return usable, counts, server, len(trucks), ui._num(live.get("ts"))
+
+
+def _traffic_snapshot(
+    live: Mapping[str, Any], cities: Sequence[Mapping[str, Any]], limit: int
+) -> tuple[str, int, list[tuple[str, int]], float | None]:
+    usable, counts, server, total, sampled = _traffic_counts(live, cities)
     ranked = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))[: max(1, limit)]
     if not ranked:
         raise CardRenderError("在线车辆缺少有效坐标")
@@ -363,7 +446,259 @@ def _traffic_snapshot(
         (ui._cut(usable[city_index].get("name") or usable[city_index].get("nameEn"), 18, "未知城市"), count)
         for city_index, count in ranked
     ]
-    return str(live.get("server") or "当前服务器"), len(trucks), rows, ui._num(live.get("ts"))
+    return server, total, rows, sampled
+
+
+def _game_to_geo(x: float, z: float) -> tuple[float, float] | None:
+    """将公开车辆/城市的游戏平面坐标投影为经纬度（官网地图同款换算）。
+
+    该公式只做坐标换算，不补全、不推测任何游戏未公开的路线信息。
+    """
+
+    dx, dz = x - 16660.0, z - 4150.0
+    cell_x, cell_z = math.floor(x / 4000.0), math.floor(z / 4000.0)
+    if -25 <= cell_x <= -8 and -14 <= cell_z <= -2 and (cell_x, cell_z) != (-8, -2):
+        dx = (dx - 31100.0 / 2.0) * 0.75
+        dz = (dz - 5500.0 / 2.0) * 0.75
+    projected_x = dx * _MERC_Y_RATE * _MERC_WORLD
+    projected_y = dz * _MERC_X_RATE * _MERC_WORLD
+    offset = _MERC_B - projected_y
+    magnitude = math.hypot(projected_x, offset)
+    base = magnitude / (_MERC_RADIUS * _MERC_Q)
+    if not math.isfinite(base) or base <= 0:
+        return None
+    try:
+        longitude = (math.atan2(projected_x, offset) / _MERC_Y + 15.0 * math.pi / 180.0) * 180.0 / math.pi
+        latitude = (math.pi / 2.0 - 2.0 * math.atan(base ** (1.0 / _MERC_Y))) * 180.0 / math.pi
+    except (OverflowError, ValueError):
+        return None
+    if not (math.isfinite(longitude) and math.isfinite(latitude)):
+        return None
+    return longitude, latitude
+
+
+def _traffic_hotspots(
+    live: Mapping[str, Any], cities: Sequence[Mapping[str, Any]]
+) -> list[tuple[str, int, float, float]]:
+    """返回落在欧洲示意图范围内的玩家热区：(城市, 估算车辆数, 经度, 纬度)。"""
+
+    usable, counts, _, _, _ = _traffic_counts(live, cities)
+    ranked = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+    hotspots: list[tuple[str, int, float, float]] = []
+    for city_index, count in ranked:
+        city = usable[city_index]
+        position = _game_to_geo(ui._n(city.get("x")), ui._n(city.get("z")))
+        if position is None:
+            continue
+        longitude, latitude = position
+        if not (_MAP_WEST <= longitude <= _MAP_EAST and _MAP_SOUTH <= latitude <= _MAP_NORTH):
+            continue
+        name = ui._cut(city.get("name") or city.get("nameEn"), 18, "未知城市")
+        hotspots.append((name, count, longitude, latitude))
+    return hotspots
+
+
+def _map_xy(longitude: float, latitude: float) -> tuple[float, float]:
+    x = _MAP_LEFT + (longitude - _MAP_WEST) / (_MAP_EAST - _MAP_WEST) * _MAP_WIDTH
+    y = _MAP_TOP + (_MAP_NORTH - latitude) / (_MAP_NORTH - _MAP_SOUTH) * _MAP_HEIGHT
+    return x, y
+
+
+@lru_cache(maxsize=1)
+def _europe_map_asset() -> Image.Image:
+    path = Path(__file__).with_name("assets") / "europe-map.png"
+    try:
+        with Image.open(path) as source:
+            return source.convert("RGBA")
+    except OSError as exc:
+        raise CardRenderError("缺少欧洲底图素材，请重新安装完整的插件包") from exc
+
+
+def _hotspot_style(count: int, peak: int) -> tuple[Color, int, int]:
+    """车辆密度层级：颜色、实心点半径、外圈光晕半径。"""
+
+    if count >= max(8, math.ceil(peak * 0.5)):
+        return _JAM, 16, 43
+    if count >= max(4, math.ceil(peak * 0.08)):
+        return _EMBER, 11, 31
+    if count >= 2:
+        return _BRAND, 8, 23
+    return _SPARSE, 4, 15
+
+
+def _overlaps(first: tuple[int, int, int, int], second: tuple[int, int, int, int], gap: int = 0) -> bool:
+    return not (
+        first[2] + gap <= second[0]
+        or second[2] + gap <= first[0]
+        or first[3] + gap <= second[1]
+        or second[3] + gap <= first[1]
+    )
+
+
+@lru_cache(maxsize=1)
+def _label_offsets() -> tuple[tuple[int, int], ...]:
+    """候选标签中心相对热区点的偏移，按距离从近到远排列。"""
+
+    offsets = [(dx, dy) for dx in range(-420, 421, 6) for dy in range(-300, 301, 6)]
+    offsets.sort(key=lambda item: (item[0] * item[0] + item[1] * item[1], abs(item[0]), abs(item[1])))
+    return tuple(offsets)
+
+
+def _draw_europe_hotspots(
+    image: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    hotspots: Sequence[tuple[str, int, float, float]],
+    vehicle_count: int,
+) -> None:
+    """在路况卡内绘制欧洲示意底图、车辆密度点、前三热区标签和在线车辆 HUD。"""
+
+    map_image = _europe_map_asset()
+    if map_image.size != (_MAP_WIDTH, _MAP_HEIGHT):
+        raise CardRenderError("欧洲底图尺寸不匹配，请重新生成素材")
+    image.paste(map_image, (_MAP_LEFT, _MAP_TOP), map_image)
+    draw.rounded_rectangle(
+        (_MAP_LEFT, _MAP_TOP, _MAP_RIGHT, _MAP_BOTTOM),
+        radius=36,
+        outline=_mix(_BORDER, _TEXT, 0.07),
+        width=2,
+    )
+
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    glow = ImageDraw.Draw(overlay, "RGBA")
+    peak = max((count for _, count, _, _ in hotspots), default=1)
+    points: list[tuple[str, int, float, float, Color, int]] = []
+    for name, count, longitude, latitude in hotspots:
+        x, y = _map_xy(longitude, latitude)
+        color, radius, halo = _hotspot_style(count, peak)
+        points.append((name, count, x, y, color, radius))
+        glow.ellipse((x - halo, y - halo, x + halo, y + halo), fill=(*color, 25))
+        glow.ellipse((x - radius - 7, y - radius - 7, x + radius + 7, y + radius + 7), fill=(*color, 46))
+
+    left_hud = (96, 366, 383, 426)
+    right_hud = (626, 366, 984, 426)
+    for box in (left_hud, right_hud):
+        glow.rounded_rectangle(box, radius=20, fill=(9, 12, 19, 233), outline=(255, 255, 255, 30), width=2)
+
+    label_font = _font(24, True)
+    bounds = (_MAP_LEFT + 16, _MAP_TOP + 16, _MAP_RIGHT - 16, _MAP_BOTTOM - 16)
+    occupied: list[tuple[int, int, int, int]] = [left_hud, right_hud]
+    blockers = [
+        (round(x - radius - 4), round(y - radius - 4), round(x + radius + 4), round(y + radius + 4))
+        for _, _, x, y, _, radius in points
+    ]
+    labels: list[tuple[tuple[int, int, int, int], int, str, int, str, Color]] = []
+    for index in sorted(range(len(points)), key=lambda i: (-points[i][1], i))[:3]:
+        name, count, x, y, color, radius = points[index]
+        count_label = f"{ui.fmt_int(count)} 辆"
+        name_width = int(draw.textlength(name, font=label_font))
+        count_width = int(draw.textlength(count_label, font=label_font))
+        label_width, label_height = name_width + count_width + 42, 46
+        chosen = None
+        for dx, dy in _label_offsets():
+            left, top = round(x + dx - label_width / 2), round(y + dy - label_height / 2)
+            box = (left, top, left + label_width, top + label_height)
+            if not (box[0] >= bounds[0] and box[1] >= bounds[1] and box[2] <= bounds[2] and box[3] <= bounds[3]):
+                continue
+            if any(_overlaps(box, other, gap=7) for other in occupied):
+                continue
+            if any(
+                _overlaps(box, blocker, gap=5) for marker_index, blocker in enumerate(blockers) if marker_index != index
+            ):
+                continue
+            nearest_x, nearest_y = min(max(x, left), left + label_width), min(max(y, top), top + label_height)
+            if math.hypot(nearest_x - x, nearest_y - y) < radius + 7:
+                continue
+            chosen = box
+            break
+        if chosen is None:
+            continue
+        occupied.append(chosen)
+        labels.append((chosen, index, name, count, count_label, color))
+        glow.rounded_rectangle(
+            chosen,
+            radius=15,
+            fill=(9, 12, 19, 242),
+            outline=(*color, 180),
+            width=2,
+        )
+
+    if not points:
+        empty_box = (WIDTH // 2 - 188, _MAP_BOTTOM - 60, WIDTH // 2 + 188, _MAP_BOTTOM - 22)
+        glow.rounded_rectangle(empty_box, radius=19, fill=(9, 12, 19, 225), outline=(255, 255, 255, 24), width=2)
+
+    image.paste(Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB"), (0, 0))
+    crisp = ImageDraw.Draw(image)
+    hud_y = (left_hud[1] + left_hud[3]) / 2
+    hud_font = _font(24)
+    _draw_centered_text(crisp, 120, hud_y, "在线车辆", hud_font, _mix(_MUTED, _TEXT, 0.15), horizontal="left")
+    traffic_count = f"{ui.fmt_int(vehicle_count)} 辆"
+    count_font = _fit_font(crisp, traffic_count, 140, start=32, minimum=22)
+    _draw_centered_text(crisp, 363, hud_y, traffic_count, count_font, _BRAND, horizontal="right")
+
+    legend_font = _font(22)
+    legend = (("密集", _JAM), ("较多", _EMBER), ("一般", _BRAND), ("其他", _SPARSE))
+    item_widths = [18 + crisp.textbbox((0, 0), label, font=legend_font, anchor="lt")[2] for label, _ in legend]
+    spacing = max(12.0, (306 - sum(item_widths)) / (len(legend) - 1))
+    group_width = sum(item_widths) + spacing * (len(legend) - 1)
+    cursor = (right_hud[0] + right_hud[2]) / 2 - group_width / 2
+    for (label, color), item_width in zip(legend, item_widths, strict=True):
+        dot_left = round(cursor)
+        crisp.ellipse((dot_left, round(hud_y) - 5, dot_left + 10, round(hud_y) + 5), fill=color)
+        _draw_centered_text(crisp, cursor + 18, hud_y, label, legend_font, _mix(color, _TEXT, 0.42), horizontal="left")
+        cursor += item_width + spacing
+
+    for box, index, _, _, _, color in labels:
+        _, _, x, y, _, radius = points[index]
+        nearest_x, nearest_y = min(max(x, box[0]), box[2]), min(max(y, box[1]), box[3])
+        distance = math.hypot(nearest_x - x, nearest_y - y)
+        if distance <= radius + 10:
+            continue
+        unit_x, unit_y = (nearest_x - x) / distance, (nearest_y - y) / distance
+        crisp.line(
+            (
+                round(x + unit_x * (radius + 2)),
+                round(y + unit_y * (radius + 2)),
+                round(nearest_x - unit_x * 2),
+                round(nearest_y - unit_y * 2),
+            ),
+            fill=_mix(color, _BG_TOP, 0.12),
+            width=2,
+        )
+
+    for _, _, x, y, color, radius in sorted(points, key=lambda item: item[1]):
+        crisp.ellipse(
+            (round(x - radius - 3), round(y - radius - 3), round(x + radius + 3), round(y + radius + 3)),
+            fill=(7, 10, 16),
+        )
+        crisp.ellipse((round(x - radius), round(y - radius), round(x + radius), round(y + radius)), fill=color)
+        if radius >= 11:
+            shine = max(2, radius // 4)
+            crisp.ellipse(
+                (round(x - shine), round(y - shine), round(x + shine), round(y + shine)), fill=_mix(color, _TEXT, 0.5)
+            )
+
+    for box, _, name, _, count_label, color in labels:
+        text_y = (box[1] + box[3]) / 2
+        _draw_centered_text(crisp, box[0] + 16, text_y, name, label_font, _TEXT, horizontal="left")
+        _draw_centered_text(
+            crisp,
+            box[2] - 16,
+            text_y,
+            count_label,
+            label_font,
+            _mix(color, _TEXT, 0.24),
+            horizontal="right",
+        )
+
+    if not points:
+        _draw_centered_text(
+            crisp,
+            WIDTH // 2,
+            (empty_box[1] + empty_box[3]) / 2,
+            "当前图示范围内暂无已映射车辆",
+            _font(24),
+            _MUTED,
+        )
 
 
 def render_traffic_card(
@@ -373,40 +708,23 @@ def render_traffic_card(
     limit: int = 6,
     now_ms: int | None = None,
 ) -> bytes:
-    """路况简报卡：严格展示车辆到最近城市的估算分布，不伪造拥堵数据。"""
+    """路况简报卡：欧洲底图叠加玩家车辆热区，并展示最近城市估算排行。"""
 
     server, vehicle_count, rows, sampled = _traffic_snapshot(live, cities, limit)
-    row_height, list_top = 106, 704
+    hotspots = _traffic_hotspots(live, cities)
+    row_height, list_top = 106, 968
     list_bottom = list_top + 52 + len(rows) * row_height
     sample_y = list_bottom + 30
     notice_top = list_bottom + 92
     notice_bottom = notice_top + 68
     height = notice_bottom + 64
     image, draw = _new_card(height)
-    _draw_header(draw, "实时更新", _MINT)
+    _draw_header(image, draw, "实时更新", _MINT)
     _draw_titles(draw, "路况简报", f"当前服务器 · {ui._cut(server, 30, '当前服务器')} · 车辆分布估算")
 
-    _panel(draw, (MARGIN, 342, WIDTH - MARGIN, 602), radius=36)
-    draw.text((116, 377), "在线车辆", font=_font(30), fill=_MUTED)
-    count_text = ui.fmt_int(vehicle_count)
-    count_font = _fit_font(draw, count_text, 365, start=108, minimum=64)
-    count_text = _fit(draw, count_text, count_font, 365)
-    draw.text((111, 405), count_text, font=count_font, fill=_TEXT)
-    unit_x = 112 + int(draw.textlength(count_text, font=count_font)) + 16
-    draw.text((unit_x, 470), "辆", font=_font(42, True), fill=_AMBER)
-    draw.text((116, 555), "正在公开节点行驶", font=_font(25), fill=_DIM)
-
-    divider_x = 620
-    draw.line((divider_x, 384, divider_x, 562), fill=_BORDER, width=2)
-    right_x = 654
-    draw.text((right_x, 377), "最热城市", font=_font(30), fill=_MUTED)
-    top_city, top_count = rows[0]
-    city_font = _font(46, True)
-    draw.text((right_x - 1, 433), _fit(draw, top_city, city_font, 310), font=city_font, fill=_AMBER)
-    draw.text((right_x + 1, 502), f"附近约 {top_count} 辆车", font=_font(29), fill=_mix(_MUTED, _TEXT, 0.25))
-
-    draw.text((MARGIN, 640), "热门城市排行", font=_font(35, True), fill=_TEXT)
-    draw.text((WIDTH - MARGIN, 650), "按最近城市估算", font=_font(27), fill=_DIM, anchor="ra")
+    _draw_europe_hotspots(image, draw, hotspots, vehicle_count)
+    draw.text((MARGIN, 900), "热门城市排行", font=_font(35, True), fill=_TEXT)
+    draw.text((WIDTH - MARGIN, 910), "按最近城市估算", font=_font(27), fill=_DIM, anchor="ra")
     _panel(draw, (MARGIN, list_top, WIDTH - MARGIN, list_bottom), radius=32, fill=_PANEL)
 
     top_count = max(count for _, count in rows)
@@ -417,7 +735,7 @@ def render_traffic_card(
         if index == 0:
             bar_color: Color = _AMBER
             badge_fill: Color = _AMBER
-            badge_text: Color = (32, 35, 37)
+            badge_text: Color = _BRAND_ON
         else:
             fraction = (index - 1) / max(1, len(rows) - 2)
             bar_color = _mix(_CYAN, _BLUE, fraction)
@@ -457,14 +775,32 @@ def render_traffic_card(
     draw.text((110, sample_y), _fit(draw, sample_text, _font(29), 895), font=_font(29), fill=_MUTED)
 
     _panel(
-        draw, (MARGIN, notice_top, WIDTH - MARGIN, notice_bottom), radius=24, fill=(16, 31, 50), outline=(32, 54, 81)
+        draw,
+        (MARGIN, notice_top, WIDTH - MARGIN, notice_bottom),
+        radius=24,
+        fill=_mix(_PANEL_ALT, _BRAND, 0.06),
+        outline=_mix(_BORDER, _BRAND, 0.22),
     )
-    draw.rounded_rectangle((100, notice_top + 22, 107, notice_bottom - 22), radius=3, fill=_AMBER)
-    draw.text(
-        (130, notice_top + 19),
-        "这是玩家位置分布，不代表道路拥堵或事故情况。",
-        font=_font(28),
-        fill=_mix(_MUTED, _TEXT, 0.25),
+    notice_text = "这是玩家位置分布，不代表道路拥堵或事故情况。"
+    notice_font = _font(28)
+    notice_width = draw.textbbox((0, 0), notice_text, font=notice_font, anchor="lt")[2]
+    bar_width, bar_gap = 7, 20
+    group_width = bar_width + bar_gap + notice_width
+    group_left = round((WIDTH - group_width) / 2)
+    notice_y = (notice_top + notice_bottom) / 2
+    draw.rounded_rectangle(
+        (group_left, round(notice_y) - 12, group_left + bar_width, round(notice_y) + 12),
+        radius=3,
+        fill=_BRAND_DEEP,
+    )
+    _draw_centered_text(
+        draw,
+        group_left + bar_width + bar_gap,
+        notice_y,
+        notice_text,
+        notice_font,
+        _mix(_MUTED, _TEXT, 0.25),
+        horizontal="left",
     )
     return _png(image)
 
@@ -490,7 +826,7 @@ def _display_name(name: str | None, driver_id: int) -> tuple[str, str]:
 
 
 def _identity_panel(draw: ImageDraw.ImageDraw, driver_id: int, name: str | None, *, online: bool) -> None:
-    accent = _CYAN if online else _DIM
+    accent = _BRAND if online else _DIM
     _panel(draw, (MARGIN, 342, WIDTH - MARGIN, 544), radius=35)
     center_x, center_y, radius = 151, 443, 58
     draw.ellipse(
@@ -528,44 +864,37 @@ def _identity_panel(draw: ImageDraw.ImageDraw, driver_id: int, name: str | None,
 
 def _draw_locator(draw: ImageDraw.ImageDraw, heading: float | None) -> None:
     left, top, right, bottom = 112, 612, 492, 992
-    map_fill: Color = (10, 22, 39)
-    _panel(draw, (left, top, right, bottom), fill=map_fill, outline=(35, 60, 91), radius=30)
+    map_fill: Color = (13, 13, 16)  # --panel #0D0D10
+    _panel(draw, (left, top, right, bottom), fill=map_fill, outline=_mix(_BORDER, _BRAND, 0.16), radius=30)
     center_x, center_y = (left + right) // 2, (top + bottom) // 2
     for delta in range(-152, 153, 38):
-        draw.line((center_x + delta, top + 26, center_x + delta, bottom - 26), fill=(18, 36, 58), width=1)
-        draw.line((left + 26, center_y + delta, right - 26, center_y + delta), fill=(18, 36, 58), width=1)
+        draw.line((center_x + delta, top + 26, center_x + delta, bottom - 26), fill=(29, 29, 35), width=1)
+        draw.line((left + 26, center_y + delta, right - 26, center_y + delta), fill=(29, 29, 35), width=1)
 
-    # 两条低对比度的装饰性道路曲线；中央准星与数值才代表公开坐标。
-    draw.line(
-        ((left + 9, top + 112), (left + 70, top + 148), (left + 132, top + 128), (left + 195, top + 176)),
-        fill=(20, 42, 65),
-        width=8,
-        joint="curve",
-    )
-    draw.line(
+    # 呼应官方标识里的黄色公路：深灰路基配低亮度品牌黄中线，中央准星才代表公开坐标。
+    roads = (
+        (((left + 9, top + 112), (left + 70, top + 148), (left + 132, top + 128), (left + 195, top + 176)), 10),
         (
-            (right - 7, bottom - 94),
-            (right - 68, bottom - 126),
-            (right - 128, bottom - 104),
-            (right - 203, bottom - 153),
+            (
+                (right - 7, bottom - 94),
+                (right - 68, bottom - 126),
+                (right - 128, bottom - 104),
+                (right - 203, bottom - 153),
+            ),
+            10,
         ),
-        fill=(20, 42, 65),
-        width=8,
-        joint="curve",
+        (((left + 65, bottom - 17), (left + 95, bottom - 70), (left + 123, bottom - 94)), 9),
     )
-    draw.line(
-        ((left + 65, bottom - 17), (left + 95, bottom - 70), (left + 123, bottom - 94)),
-        fill=(20, 42, 65),
-        width=7,
-        joint="curve",
-    )
+    for points, road_width in roads:
+        draw.line(points, fill=(48, 48, 53), width=road_width, joint="curve")
+        draw.line(points, fill=_mix(map_fill, _BRAND, 0.28), width=2, joint="curve")
 
     for radius in (137, 91):
-        ring = _mix(map_fill, _CYAN, 0.23)
+        ring = _mix(map_fill, _BRAND, 0.25)
         draw.ellipse(
             (center_x - radius, center_y - radius, center_x + radius, center_y + radius), outline=ring, width=2
         )
-    crosshair = _mix(map_fill, _CYAN, 0.32)
+    crosshair = _mix(map_fill, _BRAND, 0.34)
     draw.line((center_x - 145, center_y, center_x + 145, center_y), fill=crosshair, width=2)
     draw.line((center_x, center_y - 145, center_x, center_y + 145), fill=crosshair, width=2)
 
@@ -592,19 +921,26 @@ def _draw_locator(draw: ImageDraw.ImageDraw, heading: float | None) -> None:
 
 
 def _location_footer(draw: ImageDraw.ImageDraw, top: int) -> None:
-    _panel(draw, (MARGIN, top, WIDTH - MARGIN, top + 74), radius=24, fill=(16, 31, 50), outline=(32, 54, 81))
-    draw.text(
-        (WIDTH // 2, top + 36),
+    _panel(
+        draw,
+        (MARGIN, top, WIDTH - MARGIN, top + 74),
+        radius=24,
+        fill=_mix(_PANEL_ALT, _BRAND, 0.06),
+        outline=_mix(_BORDER, _BRAND, 0.22),
+    )
+    _draw_centered_text(
+        draw,
+        WIDTH // 2,
+        (top + top + 74) / 2,
         "位置来自公开在线车辆列表，仅代表查询瞬间。",
-        font=_font(28),
-        fill=_mix(_MUTED, _TEXT, 0.25),
-        anchor="mm",
+        _font(28),
+        _mix(_MUTED, _TEXT, 0.25),
     )
 
 
 def _render_location_missing(server: str, driver_id: int, name: str | None, pill_color: Color) -> bytes:
     image, draw = _new_card(1134)
-    _draw_header(draw, "当前离线", pill_color)
+    _draw_header(image, draw, "当前离线", pill_color)
     _draw_titles(draw, "司机实时位置", f"当前公开节点 · {ui._cut(server, 30, '当前服务器')}")
     _identity_panel(draw, driver_id, name, online=False)
 
@@ -637,7 +973,7 @@ def render_location_card(
         return _render_location_missing(server, driver_id, name, _DIM)
 
     image, draw = _new_card(1420)
-    _draw_header(draw, "位置已公开", _MINT)
+    _draw_header(image, draw, "位置已公开", _MINT)
     _draw_titles(draw, "司机实时位置", f"公开节点 · {ui._cut(server, 30, '当前服务器')}")
     _identity_panel(draw, driver_id, name, online=True)
 

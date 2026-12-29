@@ -215,7 +215,7 @@ class AnyRoadMPService:
             return f"⚠️ {exc}"
 
     async def handle_message(self, raw: str, binding_key: str) -> CommandReply:
-        """同 :meth:`handle_text`，但路况、位置、服务器三条命令附带图片卡片。"""
+        """同 :meth:`handle_text`；路况、位置、服务器按各自配置返回图片或文字。"""
 
         parsed = parse_command(raw)
         if parsed is None:
@@ -229,6 +229,10 @@ class AnyRoadMPService:
         return (await self._run(command, binding_key, with_images=True)).text
 
     async def _run(self, command: CommandInput, binding_key: str, *, with_images: bool) -> CommandReply:
+        # 三条指令的展示方式分别生效；某个接入端只收文字时也不会触发任何绘制。
+        servers_image = with_images and self.settings.display_servers == "image"
+        traffic_image = with_images and self.settings.display_traffic == "image"
+        location_image = with_images and self.settings.display_location == "image"
         handlers: dict[str, Callable[[CommandInput, str], Any]] = {
             "help": self._help,
             "version": self._version,
@@ -236,12 +240,12 @@ class AnyRoadMPService:
             "unbind": self._unbind,
             "whoami": self._whoami,
             "profile": self._profile,
-            "location": lambda item, key: self._location(item, key, with_image=with_images),
+            "location": lambda item, key: self._location(item, key, with_image=location_image),
             "ranking": self._ranking,
             "vtc_ranking": self._vtc_ranking,
             "rescue": self._rescue,
-            "servers": lambda item, key: self._servers(item, key, with_image=with_images),
-            "traffic": lambda item, key: self._traffic(item, key, with_image=with_images),
+            "servers": lambda item, key: self._servers(item, key, with_image=servers_image),
+            "traffic": lambda item, key: self._traffic(item, key, with_image=traffic_image),
             "clock": self._clock_command,
             "events": self._events,
             "posts": self._posts,

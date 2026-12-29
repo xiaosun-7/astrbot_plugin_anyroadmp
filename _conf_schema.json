@@ -11,6 +11,27 @@
     "description": "「任务」默认节点，如 asia-prod-1；留空自动选择。",
     "default": ""
   },
+  "display_servers": {
+    "type": "string",
+    "title": "「服务器」回复样式",
+    "description": "图片展示或文字展示，独立生效。",
+    "default": "图片展示",
+    "options": ["图片展示", "文字展示"]
+  },
+  "display_traffic": {
+    "type": "string",
+    "title": "「路况」回复样式",
+    "description": "图片展示或文字展示，独立生效。",
+    "default": "图片展示",
+    "options": ["图片展示", "文字展示"]
+  },
+  "display_location": {
+    "type": "string",
+    "title": "「位置」回复样式",
+    "description": "图片展示或文字展示，独立生效。",
+    "default": "图片展示",
+    "options": ["图片展示", "文字展示"]
+  },
   "api_timeout_seconds": {
     "type": "float",
     "title": "请求超时（秒）",

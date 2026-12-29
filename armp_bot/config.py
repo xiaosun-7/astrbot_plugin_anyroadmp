@@ -51,6 +51,17 @@ def _as_bool(raw: Any, *, default: bool = False) -> bool:
     return default
 
 
+def _display_mode(raw: Any) -> str:
+    """把面板选项和手工配置统一成 ``image`` / ``text``，未知值保持默认图片。"""
+
+    if raw is None:
+        return "image"
+    value = str(raw).strip().casefold()
+    if value in {"文字展示", "纯文字", "文字", "text", "plain", "false", "0", "off"}:
+        return "text"
+    return "image"
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """运行配置。
@@ -65,6 +76,9 @@ class Settings:
     cache_persistence_enabled: bool = True
     startup_warmup: bool = True
     default_server: str = ""
+    display_servers: str = "image"
+    display_traffic: str = "image"
+    display_location: str = "image"
     leaderboard_page_size: int = 10
     event_limit: int = 5
     task_limit: int = 5
@@ -103,6 +117,9 @@ class Settings:
             cache_persistence_enabled=_as_bool(src.get("cache_persistence_enabled", True), default=True),
             startup_warmup=_as_bool(src.get("startup_warmup", True), default=True),
             default_server=str(src.get("default_server", "") or "").strip(),
+            display_servers=_display_mode(src.get("display_servers")),
+            display_traffic=_display_mode(src.get("display_traffic")),
+            display_location=_display_mode(src.get("display_location")),
             leaderboard_page_size=_clamp_int(
                 src.get("leaderboard_page_size", 10),
                 name="leaderboard_page_size",

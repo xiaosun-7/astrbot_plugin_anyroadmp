@@ -137,6 +137,26 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings.resolve_private_key_path(base), absolute)
         self.assertIsNone(Settings.from_mapping({}).resolve_private_key_path(base))
 
+    def test_display_modes_default_to_images_and_can_be_switched_independently(self) -> None:
+        defaults = Settings.from_mapping(None)
+        self.assertEqual(
+            (defaults.display_servers, defaults.display_traffic, defaults.display_location),
+            ("image", "image", "image"),
+        )
+        for raw in ("图片展示", "图片", "image", "IMAGE", "card", True, "yes", "unknown"):
+            with self.subTest(image=raw):
+                self.assertEqual(Settings.from_mapping({"display_servers": raw}).display_servers, "image")
+        for raw in ("文字展示", "纯文字", "文字", "text", "TEXT", False, 0, "off"):
+            with self.subTest(text=raw):
+                self.assertEqual(Settings.from_mapping({"display_servers": raw}).display_servers, "text")
+        mixed = Settings.from_mapping(
+            {"display_servers": "文字展示", "display_traffic": "图片展示", "display_location": "text"}
+        )
+        self.assertEqual(
+            (mixed.display_servers, mixed.display_traffic, mixed.display_location),
+            ("text", "image", "text"),
+        )
+
 
 class ReleaseMetadataTests(unittest.TestCase):
     def test_all_settings_have_dashboard_fields_and_valid_json(self) -> None:
@@ -158,11 +178,19 @@ class ReleaseMetadataTests(unittest.TestCase):
         private_key_path = schema["armp_private_key_path"]
         self.assertIn("私钥文件路径", private_key_path["description"])
 
+    def test_all_three_display_fields_are_explicit_choices(self) -> None:
+        schema = json.loads((ROOT / "_conf_schema.json").read_text(encoding="utf-8"))
+        for key in ("display_servers", "display_traffic", "display_location"):
+            with self.subTest(key=key):
+                self.assertEqual(schema[key]["type"], "string")
+                self.assertEqual(schema[key]["options"], ["图片展示", "文字展示"])
+                self.assertEqual(schema[key]["default"], "图片展示")
+
     def test_package_and_astrbot_metadata_versions_match(self) -> None:
         metadata = (ROOT / "metadata.yaml").read_text(encoding="utf-8")
         matched = re.search(r"^version:\s*([^\s#]+)\s*$", metadata, re.MULTILINE)
         self.assertIsNotNone(matched)
-        self.assertEqual(__version__, "1.1.0")
+        self.assertEqual(__version__, "1.3.2")
         self.assertEqual(matched.group(1).strip("'\""), __version__)
         self.assertIn("name: astrbot_plugin_anyroadmp", metadata)
         self.assertIn("astrbot_version:", metadata)
