@@ -356,7 +356,10 @@ def render_servers_card(payload: Mapping[str, Any]) -> bytes:
 
         server_id = ui._cut(item.get("id"), 34, "未公开节点 ID")
         id_font = _font(27)
-        draw.text((164, top + 81), server_id, font=id_font, fill=_MUTED)
+        id_position = (164, top + 81)
+        draw.text(id_position, server_id, font=id_font, fill=_MUTED)
+        id_bounds = draw.textbbox(id_position, server_id, font=id_font)
+        id_center_y = (id_bounds[1] + id_bounds[3]) / 2
         chip_x = 164 + int(draw.textlength(server_id, font=id_font)) + 22
         tags: list[tuple[str, Color]] = []
         if item.get("recommended"):
@@ -364,8 +367,9 @@ def render_servers_card(payload: Mapping[str, Any]) -> bytes:
         region = ui.REGION_LABELS.get(str(item.get("region")), str(item.get("region") or ""))
         if region:
             tags.append((ui._cut(region, 8, ""), _CYAN))
-        # 标签与下一行的节点 ID 共用视觉中心；不能只按胶囊自身居中，否则整组会偏高。
-        tag_top, tag_bottom = top + 86, top + 119
+        # 胶囊以实际绘制的节点 ID 字形中心为基准；不同系统的字体度量不同，固定偏移不够稳。
+        tag_top = round(id_center_y - 16.5)
+        tag_bottom = round(2 * id_center_y) - tag_top
         for label, color in tags:
             label_width = int(draw.textlength(label, font=tags_font))
             chip_width = label_width + 26
