@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner.svg">
-  <img src="docs/assets/banner.svg" alt="AnyRoadMP 驾驶助手 · AstrBot 插件：把服务器状态、路况和榜单装进聊天窗口。">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner.png">
+  <img src="docs/assets/banner.png" alt="AnyRoadMP 驾驶助手 · AstrBot 插件：官方字标、欧洲实时路况地图、司机定位与本周里程榜，并展示服务器状态、司机档案、榜单中心、活动公告、赏金任务、主播与机构、游戏时间，以及可选开放 API 的更多搜索。">
 </picture>
 
 <p>
