@@ -98,13 +98,13 @@
 
   <!-- A real chat command with a plain-spoken group-friendly hint. -->
   <g font-family="'Microsoft YaHei','Microsoft YaHei UI','PingFang SC','Noto Sans SC',sans-serif">
-    <rect x="60" y="346" width="402" height="42" rx="21" fill="#11151D" stroke="#343C4A"/>
+    <rect x="60" y="346" width="460" height="42" rx="21" fill="#11151D" stroke="#343C4A"/>
     <circle cx="82" cy="367" r="11" fill="#1A202A" stroke="#354050"/>
     <path d="M77.3 362.3l6.6 4.7-6.6 4.7z" fill="#FDE043"/>
     <text x="101" y="373" font-size="16.5" fill="#8F9BAD">直接发送</text>
-    <text x="178" y="373" font-size="17" font-weight="700" fill="#FDE043">查询</text>
-    <rect x="274" y="353" width="180" height="28" rx="14" fill="#11241D" stroke="#285541"/>
-    <text x="364" y="372" text-anchor="middle" font-size="14.5" font-weight="600" fill="#A6F0D4">群里直接查，不用艾特</text>
+    <text x="178" y="373" font-size="17" font-weight="700" fill="#F4F7FA"><tspan fill="#FDE043">查询</tspan> &lt;司机ID&gt;</text>
+    <rect x="326" y="353" width="180" height="28" rx="14" fill="#11241D" stroke="#285541"/>
+    <text x="416" y="372" text-anchor="middle" font-size="14.5" font-weight="600" fill="#A6F0D4">群里直接查，不用艾特</text>
   </g>
 
   <!-- Live map panel: the map is the project's own europe-map.png asset. Values are illustrative UI art. -->
