@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-query-driver-id-8px.png">
-  <img src="docs/assets/banner-query-driver-id-8px.png" alt="AnyRoadMP 驾驶助手 · AstrBot 插件：官方字标、欧洲实时路况地图、司机定位与本周里程榜，并展示服务器状态、司机档案、榜单中心、活动公告、赏金任务、主播与机构、游戏时间，以及可选开放 API 的更多搜索。">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-query-driver-id-7px.png">
+  <img src="docs/assets/banner-query-driver-id-7px.png" alt="AnyRoadMP 驾驶助手 · AstrBot 插件：官方字标、欧洲实时路况地图、司机定位与本周里程榜，并展示服务器状态、司机档案、榜单中心、活动公告、赏金任务、主播与机构、游戏时间，以及可选开放 API 的更多搜索。">
 </picture>
 
 <p>
