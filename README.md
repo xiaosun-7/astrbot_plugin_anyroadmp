@@ -13,7 +13,10 @@
 
 **让 AnyRoadMP 的服务器状态、实时路况、司机档案、排行榜和社区动态，都能在 AstrBot 聊天窗口里直接查到。**
 
-由 **小孙** 独立原创并维护。项目在 AstrBot 插件交互与工程组织上参考了 [BGYdook/AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot)，查询功能、业务分层与聊天体验均围绕 AnyRoadMP 的公开数据独立实现。
+由 **小孙** 维护。查询功能、业务分层与聊天体验围绕 AnyRoadMP 的公开数据实现。
+
+> **特别致谢｜BGYdook 的 tmp-bot 机器人**  
+> 感谢 **BGYdook**（GitHub：[@BGYdook](https://github.com/BGYdook)）开源分享 [AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot)。这个 tmp-bot 机器人为本项目提供了 AstrBot 插件的实现思路与交互参考，是 AnyRoadMP 机器人立项与设计的重要灵感来源。BGYdook 的创意、分享与开源精神值得被认真记住；AnyRoadMP 的查询、排版与卡片均为独立实现，未获得 BGYdook 对本项目的背书。
 
 这是一个面向 [AnyRoadMP](https://anyroadmp.com/) 的 AstrBot 社区插件。无需登录、无需填写 API Key：安装后直接发送 `帮助` 就能开始使用。查询结果经过重新排版，为手机聊天界面优化；不会把大段原始 JSON 丢进群里。
 
@@ -302,8 +305,8 @@ ruff check . && ruff format --check .
 
 ## 致谢
 
-- **作者**：小孙（GitHub：[xiaosun-7](https://github.com/xiaosun-7)）：独立原创、功能设计、工程实现与维护。
-- **灵感参考**：[BGYdook/AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot)：AstrBot 插件交互与工程结构的学习参考。
+- **特别致谢｜BGYdook 的 tmp-bot 机器人**：最想感谢的是 **BGYdook**（GitHub：[@BGYdook](https://github.com/BGYdook)）和他开源的 **[AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot)**。没有这个 tmp-bot 机器人提供的思路、交互与工程参考，就没有现在这版 AnyRoadMP 机器人。原项目的创意与开源分享值得被明确看见和记住。
+- **作者**：小孙（GitHub：[xiaosun-7](https://github.com/xiaosun-7)）：AnyRoadMP 查询、业务分层、排版、工程实现与维护。
 - [AnyRoadMP](https://anyroadmp.com/)：驾驶社区与公开数据服务。
 - [Natural Earth](https://www.naturalearthdata.com/)：路况卡随包分发的欧洲国界底图来源，数据属于公版；地图只用于位置示意，不代表 AnyRoadMP 官方地图产品。
 - **品牌素材说明**：图片卡片中的 AnyRoadMP 字标、箭头标识与配色来自官方公开品牌素材，用于清楚标识查询结果的数据来源；相关商标与品牌资产权利归 AnyRoadMP 官方所有，不包含在项目 MIT 许可的授权范围内。

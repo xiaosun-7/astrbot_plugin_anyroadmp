@@ -2,6 +2,10 @@
 
 ## 1.3.2 - 2026-12-29
 
+### 致谢
+
+- **特别感谢 BGYdook 的 tmp-bot 机器人。** README 简介下方与文末致谢首项明确致谢 **BGYdook（[@BGYdook](https://github.com/BGYdook)）** 和他开源的 **[AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot)**，同步写入本版本的 GitHub Release 说明。查询、卡片、缓存、指令和配置行为不变，离线测试仍为 99 项。
+
 ### 界面
 
 - 修复服务器卡片节点标签的整组垂直定位：「推荐」「亚洲」等标签以实际绘制的 `asia-prod-1` 字形中心定位，与其共用视觉中心；Windows 上即为整组下移 8 像素，Linux 不同回退字体的度量也能自动适配，标签文字在各自胶囊内继续保持光学居中。

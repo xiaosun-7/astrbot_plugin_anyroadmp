@@ -2,7 +2,7 @@
 
 **版本：** 1.3.2  
 **验收日期：** 2026-12-29（Asia/Shanghai）  
-**结论：** 在 1.3.1 精简页眉和统一光学居中的基础上，1.3.2 修复服务器卡片节点标签整组偏高：胶囊内的文字仍保持居中，整组胶囊以实际绘制的节点 ID 字形中心定位，在 Windows 上即整组下移 8 像素，在 Linux 回退字体下也能自动对齐。99 项离线测试、静态检查、真实公开数据预览和本机 AstrBot 1.3.2 实机回环通过。维护者已明确授权上传，1.3.2 已作为 GitHub 发布替换旧的 v1.1.0；最终远程核验见第 6 节。
+**结论：** 在 1.3.1 精简页眉和统一光学居中的基础上，1.3.2 修复服务器卡片节点标签整组偏高：胶囊内的文字仍保持居中，整组胶囊以实际绘制的节点 ID 字形中心定位，在 Windows 上即整组下移 8 像素，在 Linux 回退字体下也能自动对齐。README 与 GitHub Release 已显著致谢 **BGYdook（@BGYdook）开源的 tmp-bot 机器人 [AstrBot-plugin-tmp-bot](https://github.com/BGYdook/AstrBot-plugin-tmp-bot)**。99 项离线测试、静态检查、真实公开数据预览和本机 AstrBot 1.3.2 实机回环通过，查询代码与行为未因致谢更新改变。
 
 ## 1. 验证环境
 
@@ -46,14 +46,14 @@
 | 检查 | 结果 | 本轮证据 |
 | --- | --- | --- |
 | 单元测试与契约测试 | **99 / 99 通过** | 项目根目录 `python -m unittest discover -s tests`，最终 `Ran 99 tests in 1.333s`、`OK`、退出码 0；预期回退用例的日志不视为失败 |
-| 离线解析冒烟 | **通过** | `python scripts/smoke.py --offline` 输出 `[PASS] offline: v1.3.2, help 423 chars` |
+| 离线解析冒烟 | **通过** | 最终代码运行 `python scripts/smoke.py --offline` 输出 `[PASS] offline: v1.3.2, help 423 chars` |
 | Python 编译 | **通过** | `python -m compileall -q armp_bot scripts tests main.py` 退出码 0 |
 | Ruff 静态检查 | **通过** | `ruff check .` 输出 `All checks passed!` |
 | Ruff 格式检查 | **通过** | `ruff format --check .` 输出 `26 files already formatted` |
 | GitHub Actions（Ubuntu） | **3 / 3 通过** | 修复跨平台字体断言后，提交 `e7db08a195211a60de2b316dabbbcfd1077c36ac` 的运行 `52540888313`：Python 3.10、3.12、3.13 全部 `success`，包含真实依赖安装、Noto CJK 字体、99 项测试与离线冒烟 |
 | 真实数据服务器卡重绘 | **通过** | 22:00 抓取真实公开数据重绘 `docs/assets/card-servers.png`，PNG 1080 × 914、102,889 字节；与旧图对照，可见「推荐」「亚洲」整组随 ID 下移且未压到底部；其余两张卡片本轮代码未改，原预览继续有效 |
-| 安装目录同步 | **通过** | 桌面 1.3.2 源码同步至本机 AstrBot 插件目录，保留插件自己的 `data/`、缓存与绑定；元数据与最终代码、文档一致 |
-| AstrBot 实际加载 | **通过** | 2026-12-29 22:01 重启本机 AstrBot v4.30.5；后端日志确认 `Plugin astrbot_plugin_anyroadmp (1.3.2)`、WebUI ready |
+| 安装目录同步 | **通过** | 桌面最终 1.3.2 源码同步至本机 AstrBot 插件目录，保留插件自己的 `data/`、缓存与绑定；元数据与最终代码、文档一致 |
+| AstrBot 实际加载 | **通过** | 2026-12-29 22:01 重启本机 AstrBot v4.30.5；后端日志确认 `Plugin astrbot_plugin_anyroadmp (1.3.2)`、WebUI ready；仅为补充致谢的文档更新无需改运行时 |
 | 实机回环出图 | **3 / 3 通过** | 通过临时 OneBot 11 Universal peer 连接 `ws://127.0.0.1:6199/ws`，发送真实格式私聊事件；新版进程分别返回单个 `image` 段，`live_image_checks_passed=True`、退出码 0 |
 
 ### 3.1 本次预览与不变的两张卡片
