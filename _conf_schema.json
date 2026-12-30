@@ -14,14 +14,14 @@
   "display_servers": {
     "type": "string",
     "title": "服务器：发图片还是发文字",
-    "description": "只管服务器：图片发卡片，文字发列表",
+    "description": "服务器：图片发卡片，文字发列表",
     "default": "图片展示",
     "options": ["图片展示", "文字展示"]
   },
   "display_traffic": {
     "type": "string",
     "title": "路况：发图片还是发文字",
-    "description": "只管路况：图片发地图卡，文字发纯文本",
+    "description": "路况：图片发地图卡，文字发纯文本",
     "default": "图片展示",
     "options": ["图片展示", "文字展示"]
   },
@@ -34,7 +34,7 @@
   "display_location": {
     "type": "string",
     "title": "位置：发图片还是发文字",
-    "description": "只管位置：图片发定位卡，文字发纯文本，需开放接口",
+    "description": "位置：图片发定位卡，文字发纯文本，需开放接口",
     "default": "图片展示",
     "options": ["图片展示", "文字展示"]
   },

@@ -64,7 +64,8 @@ class LicensingTests(unittest.TestCase):
             ("display_location", "位置"),
         ):
             description = schema[key]["description"]
-            self.assertIn(f"只管{command}", description)
+            self.assertTrue(description.startswith(f"{command}："))
+            self.assertNotIn("只管", description)
             self.assertNotIn("独立生效", description)
             self.assertIn("图片", description)
             self.assertIn("文字", description)
