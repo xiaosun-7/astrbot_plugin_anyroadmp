@@ -202,7 +202,8 @@ def format_version() -> str:
     return "\n".join(
         [
             f"🚛 AnyRoadMP 驾驶助手 v{__version__}",
-            "AstrBot 社区插件 · MIT License · 非官方项目",
+            "AstrBot 社区插件 · 非官方项目 · 禁止商用",
+            "AnyRoadMP 官方面向玩家服务须经作者授权",
             "官网：https://anyroadmp.com/",
             "接口文档：https://anyroadmp.com/developers/api",
         ]

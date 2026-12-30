@@ -3,12 +3,18 @@
   <img src="docs/assets/banner.svg" alt="AnyRoadMP 驾驶助手 · AstrBot 插件：把服务器状态、路况和榜单装进聊天窗口。">
 </picture>
 
-<p>
-  <img alt="Version 1.6.7" src="https://img.shields.io/badge/version-1.6.7-2bb673?style=flat-square">
+<p align="center">
+  <img alt="Version 1.6.8" src="https://img.shields.io/badge/version-1.6.8-2bb673?style=flat-square">
   <a href="https://github.com/xiaosun-7/astrbot_plugin_anyroadmp/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/xiaosun-7/astrbot_plugin_anyroadmp/actions/workflows/tests.yml/badge.svg"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white">
   <img alt="AstrBot 4.x" src="https://img.shields.io/badge/AstrBot-4.x-4B8BBE?style=flat-square">
-  <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-ff9b54?style=flat-square">
+  <img alt="Non-Commercial License 1.0.0" src="https://img.shields.io/badge/license-Non--Commercial_1.0.0-ff6b4a?style=flat-square">
+</p>
+
+<p align="center">
+  <strong>🚫 禁止商用 · 商用须事先取得作者书面授权</strong><br>
+  AnyRoadMP 官方或其授权方将本机器人用于面向玩家提供服务，须事先取得作者授权<br>
+  <sub>授权范围与使用规则的解释权归作者所有 · <a href="AUTHORIZATION.md">查看完整授权声明</a></sub>
 </p>
 
 **让 AnyRoadMP 的服务器状态、实时路况、司机档案、排行榜和社区动态，都能在 AstrBot 聊天窗口里直接查到。**
@@ -20,11 +26,9 @@
 
 这是一个面向 [AnyRoadMP](https://anyroadmp.com/) 的 AstrBot 社区插件。公开档案、榜单、服务器与路况无需登录、无需填写 API Key：安装后直接发送 `帮助` 就能开始使用。`位置` 查询与开放搜索由管理员配置官方开放接口后启用。查询结果经过重新排版，为手机聊天界面优化；不会把大段原始 JSON 丢进群里。
 
-> 非官方项目。公开档案、榜单、服务器与路况通过 AnyRoadMP 网站的公开 JSON 接口取得；`位置` 与开放搜索通过其官方开放 API 提供。项目与 AnyRoadMP 官方、AstrBot 官方均无从属或背书关系。
+> 非官方项目。公开档案、榜单、服务器与路况通过 AnyRoadMP 网站的公开 JSON 接口取得；`位置` 与开放搜索通过其官方开放 API 提供。除作者另行书面授权外，项目与 AnyRoadMP 官方、AstrBot 官方均无从属或背书关系。
 
 ## 图片预览
-
-`服务器`、`路况`、`位置` 默认回复带有 AnyRoadMP 官方品牌标识与配色的 PNG 卡片，手机上不用眯眼读坐标和列表。`路况` 是深色仪表盘：顶部显示实时状态、在线车辆与四级图例；地图底图采用 AnyRoadMP 公开矢量瓦片整理的**全欧路网**，道路统一为一种暖金色，主次路线只靠线宽区分，不再同时出现亮金高速与暗棕细线；底图在面板内四边居中留出深蓝边距，定位环、投影和胶囊同步缩放，路网不贴圆角边框。默认只画有公开车辆的城市：在线热点以分级同心定位环和“城市名 + 车辆数”胶囊呈现，空心环不遮住下方道路，少量引线只用于连接热点与它的胶囊；胶囊内城市名从左侧清楚起排，车辆数放进独立的四档实色圆角徽标，深色数字与单位在徽标内整组居中并保留均衡的左右留白，缩到手机宽度仍能清楚看见独立徽标，不再有数字贴着外框右缘的观感。下方是六行渐变色条排行、采样时间与口径提示；提示条从实际字形墨迹定宽，将「黄色竖条 + 文字」整组在底栏水平、垂直居中，竖条与文字共用同一条垂直中线。地图静态随包分发，不含渡轮横杠、橙色事件路段或第三方标注；它是位置示意，不代表游戏客户端的逐条导航路线。配置项 `traffic_all_labels` 可开启 386 城完整图层：无人城市补暖金小点，全部地名用按新路网重新求解的 11 号静态小字显示，适合在大屏放大查看。服务器与路况预览取自公开接口实测。`位置` 现在只调用官方开放接口的司机在线状态端点：返回坐标时绘制 1080 × 1420 的定位卡；在线但未返回坐标时绘制 1080 × 1134 的状态卡；离线或缺少可识别字段时分别如实说明，不再从匿名车辆列表推断。
 
 <p align="center">
   <img src="docs/assets/card-servers.png" width="31%" alt="服务器图片卡：炭黑渐变背景、AnyRoadMP 官方品牌字标、公开节点在线司机与节点列表。">
@@ -241,7 +245,8 @@ astrbot_plugin_anyroadmp/
 ├── requirements.txt            # 运行依赖
 ├── pyproject.toml              # Ruff 静态检查与格式化配置
 ├── README.md / CHANGELOG.md    # 使用文档与版本记录
-├── LICENSE                     # MIT 许可证
+├── LICENSE                     # PolyForm Noncommercial 1.0.0：禁止商用
+├── AUTHORIZATION.md            # 商用与 AnyRoadMP 官方面向玩家服务的授权声明
 ├── armp_bot/
 │   ├── __init__.py             # 稳定公共导出与版本号
 │   ├── config.py               # 配置解析、范围校验、不可变 Settings
@@ -307,7 +312,8 @@ ruff check . && ruff format --check .
 - **图片仅覆盖三条最适合读图的结果，且每条都可切回文字。** `服务器`、`路况`、`位置` 默认由 Pillow 使用随插件打包的官方品牌素材、全欧路网底图与系统中文字体本地绘制，不依赖浏览器或外部图片服务；在配置中可逐条选择「文字展示」，其余命令保留可复制、可转发的纯文本。位置卡只是坐标与朝向示意，不是实景地图；路况卡先把公开在线车辆按真实城市汇总，再用公开 X/Z 坐标经游戏投影得到经纬度，经 Web Mercator 投影到同一底图。底图不含渡轮横杠、橙色事件路段、国家边界或第三方文字；城市与热度来自查询瞬间的公开数据，只用于展示玩家大致位置分布，不代表实时道路拥堵、事故、封路、导航路线或逐车轨迹。默认地图只画在线热点定位环与胶囊；完整图层是可选的静态排版视图，会补齐全部城市的点与地名，在线分布变化可能遮住个别小标记，可随时关闭该选项。底图是依据公开道路层制作的视觉示意，并非逐车道实测或导航底图；小众、未收录或随版本变化的细微道路不保证逐条一致，去除了渡轮虚线、事件高亮及实时颜色。
 - **绑定不跨平台。** 从 QQ 换到另一个平台会被视为另一位用户，需要在那边单独绑定一次。这是为了避免仅凭公开司机号冒充他人或让群友共享绑定。
 - **开放 API 能力取决于账号权限。** 插件按官方文档实现签名、只读调用与鉴权错误提示，并用临时密钥验证了签名可离线验签与模拟响应流程；当前版本没有使用真实开放 API 凭据做线上验收，`位置`、找司机、找车队等命令是否可用取决于你的 Key 是否获批、应用权限以及上游该账号的实际位置返回。
-- **许可证是 MIT。** 你可以修改、再分发或用于自己的机器人，请保留版权与许可声明；请同时遵守 AnyRoadMP 的服务条款和 AstrBot 的插件规范。
+- **禁止商用，官方面向玩家须先取得授权。** 从 **v1.6.8** 起，本项目原创代码、文档、原创图片与发布包采用 [PolyForm Noncommercial License 1.0.0](LICENSE)：可按许可证用于个人学习、研究、私人娱乐等非商业目的，也可在保留许可证与声明的前提下再分发；出售、付费部署、订阅或广告变现等商业使用须事先取得作者书面许可。AnyRoadMP 官方、其关联方、合作方或受托方将本机器人用于面向玩家提供服务，同样须事先取得作者书面授权。授权范围与使用规则的最终解释权归作者所有，完整条款与联系方式见 [授权与使用规则](AUTHORIZATION.md)。
+- **旧版本许可不被追溯撤销。** v1.6.7 及更早版本适用其发布时附带的 MIT 许可证；v1.6.8 及后续版本不再适用 MIT。已合法取得的旧版授权继续有效，新版本、更新包与后续发行统一适用非商业许可证及授权声明。
 
 ## 致谢
 
@@ -315,7 +321,7 @@ ruff check . && ruff format --check .
 - **作者**：小孙（GitHub：[xiaosun-7](https://github.com/xiaosun-7)）：AnyRoadMP 查询、业务分层、排版、工程实现与维护。
 - [AnyRoadMP](https://anyroadmp.com/)：驾驶社区与公开数据服务。
 - **全欧路网视觉素材**：底图由 AnyRoadMP 网站公开的矢量瓦片中的道路层筛选、栅格化并整理成深色圆角路网后静态随包分发，不含渡轮横杠、橙色路况、第三方文字或实时事件。城市位置按同一 Web Mercator 投影映射；线路和城市点只表达大致空间分布，不等同于官方客户端逐条可驾驶路线的完整复刻。项目与游戏或地图厂商无从属或背书关系。素材来源、范围与已知边界见 [`docs/MAP.md`](docs/MAP.md)。
-- **品牌素材说明**：图片卡片中的 AnyRoadMP 字标、箭头标识与配色来自官方公开品牌素材，用于清楚标识查询结果的数据来源；相关商标与品牌资产权利归 AnyRoadMP 官方所有，不包含在项目 MIT 许可的授权范围内。
+- **品牌素材说明**：图片卡片中的 AnyRoadMP 字标、箭头标识与配色来自官方公开品牌素材，用于清楚标识查询结果的数据来源；相关商标与品牌资产权利归 AnyRoadMP 官方所有，不包含在作者的项目许可证授权范围内。
 - [AstrBot](https://github.com/AstrBotDevs/AstrBot)：开放、易扩展的聊天机器人框架。
 - 所有愿意把查询体验做得更清楚、更克制的贡献者。
 

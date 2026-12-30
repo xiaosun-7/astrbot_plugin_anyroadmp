@@ -335,6 +335,7 @@ class ReleaseMetadataTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(field["type"], allowed_types)
                 self.assertTrue(field["description"])
+                self.assertNotIn("。", field["description"])
                 self.assertIn("default", field)
 
     def test_dashboard_help_text_is_short_and_private_key_has_no_extra_hint(self) -> None:
@@ -358,7 +359,7 @@ class ReleaseMetadataTests(unittest.TestCase):
         metadata = (ROOT / "metadata.yaml").read_text(encoding="utf-8")
         matched = re.search(r"^version:\s*([^\s#]+)\s*$", metadata, re.MULTILINE)
         self.assertIsNotNone(matched)
-        self.assertEqual(__version__, "1.6.7")
+        self.assertEqual(__version__, "1.6.8")
         self.assertEqual(matched.group(1).strip("'\""), __version__)
         self.assertIn("name: astrbot_plugin_anyroadmp", metadata)
         self.assertIn("astrbot_version:", metadata)
