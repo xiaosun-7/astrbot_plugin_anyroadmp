@@ -2,7 +2,7 @@ name: astrbot_plugin_anyroadmp
 display_name: AnyRoadMP 机器人
 desc: 在聊天里查询 AnyRoadMP 服务器、路况、司机资料、排行榜与活动；配置官方开放接口后支持官方位置、找司机、找车队与车队标签。
 short_desc: AnyRoadMP 服务器与任务查询助手
-version: "1.6.8"
+version: "1.6.9"
 author: "小孙"
 repo: https://github.com/xiaosun-7/astrbot_plugin_anyroadmp
 astrbot_version: ">=4.13,<5"

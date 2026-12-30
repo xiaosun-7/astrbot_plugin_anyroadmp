@@ -419,7 +419,9 @@ class AnyRoadMPService:
                     asyncio.shield(account_task), timeout=_PROFILE_ACCOUNT_WAIT_SECONDS
                 )
                 account_pending = False
-            except TimeoutError:
+            # Python 3.10 的 asyncio.wait_for 仍抛出 asyncio.TimeoutError，且它与
+            # 内置 TimeoutError 不是同一个类；写成别名在两代运行时都匹配。
+            except asyncio.TimeoutError:
                 # 未被取消的后台任务会继续完成并写入单飞缓存，下一条查询直接命中。
                 account_result = None
                 account_pending = True

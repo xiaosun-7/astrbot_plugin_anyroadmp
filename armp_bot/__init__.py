@@ -4,7 +4,7 @@
 都留在本包内，AstrBot 的 ``main.py`` 只负责事件接入。
 """
 
-__version__ = "1.6.8"
+__version__ = "1.6.9"
 PLUGIN_NAME = "astrbot_plugin_anyroadmp"
 
 # 常量必须先于子模块导入定义：client 会读取 __version__。

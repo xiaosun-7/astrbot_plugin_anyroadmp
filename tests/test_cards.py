@@ -214,15 +214,18 @@ class CardRenderingTests(unittest.TestCase):
         count_width = cards._ink_text_width(draw, "90 辆", font)
         badge_width = count_width + cards._HOTSPOT_COUNT_PAD_X * 2
         # 名称左侧留 15 px，名称墨迹与徽标间隔 10 px，徽标右侧留 10 px。
-        self.assertEqual(
-            right - left,
+        measured_width = (
             cards._HOTSPOT_PILL_PAD_LEFT
             + name_width
             + cards._HOTSPOT_PILL_GAP
             + badge_width
-            + cards._HOTSPOT_PILL_PAD_RIGHT,
+            + cards._HOTSPOT_PILL_PAD_RIGHT
         )
-        self.assertEqual(right - left, 157)
+        self.assertEqual(right - left, measured_width)
+        # 胶囊跟随当前字体的实际墨迹宽度，不绑定 Windows 字体的 157 px。
+        # 仍需保持紧凑：Linux Noto CJK 的同文案实测约 155 px，允许少量字形差异。
+        self.assertGreaterEqual(right - left, 145)
+        self.assertLessEqual(right - left, 170)
         badge_right = right - cards._HOTSPOT_PILL_PAD_RIGHT
         badge_left = badge_right - badge_width
         badge_center_x = (badge_left + badge_right) / 2
@@ -433,7 +436,9 @@ class CardRenderingTests(unittest.TestCase):
         )
         self.assertEqual(actual_bar, bar_box)
         self.assertEqual((actual_bar[2] - actual_bar[0] + 1, actual_bar[3] - actual_bar[1] + 1), (7, 19))
-        # 字形实心像素在掩码边界内（抗锯齿边缘至多各让出 1 像素），不会越出计算的居中范围。
+        # 字形实心像素在掩码边界内，不会越出计算的居中范围。边缘抗锯齿会随
+        # FreeType 版本与字体变化；CI 的 Noto CJK 在右缘可让出 2 个实心像素，
+        # 因此允许边界内 2 px 的渲染差异，同时仍以布局边界约束居中结果。
         notice_fill = cards._mix(cards._MUTED, cards._TEXT, 0.28)
         solid_points = [
             (x + panel_box[0], y + panel_box[1])
@@ -451,15 +456,15 @@ class CardRenderingTests(unittest.TestCase):
             max(y for _, y in solid_points),
         )
         self.assertGreaterEqual(actual_text[0], text_box[0])
-        self.assertLessEqual(actual_text[0] - text_box[0], 1)
+        self.assertLessEqual(actual_text[0] - text_box[0], 2)
         self.assertGreaterEqual(actual_text[1], text_box[1])
-        self.assertLessEqual(actual_text[1] - text_box[1], 1)
+        self.assertLessEqual(actual_text[1] - text_box[1], 2)
         self.assertLessEqual(actual_text[2], text_box[2])
         self.assertGreaterEqual(text_box[2] - actual_text[2], 0)
-        self.assertLessEqual(text_box[2] - actual_text[2], 1)
+        self.assertLessEqual(text_box[2] - actual_text[2], 2)
         self.assertLessEqual(actual_text[3], text_box[3])
         self.assertGreaterEqual(text_box[3] - actual_text[3], 0)
-        self.assertLessEqual(text_box[3] - actual_text[3], 1)
+        self.assertLessEqual(text_box[3] - actual_text[3], 2)
 
     def test_official_projections_cover_known_cities_and_reject_bad_coordinates(self) -> None:
         self.assertEqual(cards._game_to_geo(16660, 4150), (14.999999999999998, 49.99999999999999))

@@ -4,7 +4,7 @@
 </picture>
 
 <p align="center">
-  <img alt="Version 1.6.8" src="https://img.shields.io/badge/version-1.6.8-2bb673?style=flat-square">
+  <img alt="Version 1.6.9" src="https://img.shields.io/badge/version-1.6.9-2bb673?style=flat-square">
   <a href="https://github.com/xiaosun-7/astrbot_plugin_anyroadmp/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/xiaosun-7/astrbot_plugin_anyroadmp/actions/workflows/tests.yml/badge.svg"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white">
   <img alt="AstrBot 4.x" src="https://img.shields.io/badge/AstrBot-4.x-4B8BBE?style=flat-square">
