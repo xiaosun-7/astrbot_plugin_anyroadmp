@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import unittest
 from pathlib import Path
@@ -51,10 +52,25 @@ class LicensingTests(unittest.TestCase):
         self.assertNotIn("许可证是 MIT", readme)
         self.assertNotIn("默认回复带有 AnyRoadMP 官方品牌标识", readme)
 
-    def test_banner_uses_noncommercial_label_instead_of_mit(self) -> None:
-        banner = (self.root / "docs" / "assets" / "banner.svg").read_text(encoding="utf-8")
-        self.assertIn("PUBLIC DATA  /  OPTIONAL OPEN API  /  NONCOMMERCIAL", banner)
-        self.assertNotIn("OPTIONAL OPEN API  /  MIT", banner)
+    def test_readme_uses_reviewed_feature_banner(self) -> None:
+        readme = (self.root / "README.md").read_text(encoding="utf-8")
+        self.assertIn(
+            '<source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-query-driver-id-7px.png">',
+            readme,
+        )
+        self.assertIn(
+            '<img src="docs/assets/banner-query-driver-id-7px.png" alt="AnyRoadMP 驾驶助手 · AstrBot 插件：官方字标、欧洲实时路况地图、司机定位与本周里程榜，并展示服务器状态、司机档案、榜单中心、活动公告、赏金任务、主播与机构、游戏时间，以及可选开放 API 的更多搜索。">',
+            readme,
+        )
+        self.assertNotIn("docs/assets/banner.svg", readme)
+        banner_png = (self.root / "docs" / "assets" / "banner-query-driver-id-7px.png").read_bytes()
+        self.assertEqual(len(banner_png), 1_138_502)
+        self.assertEqual(
+            hashlib.sha256(banner_png).hexdigest(), "607835ce1da6aab823927c0c36be02d7bad893513c6a79c59c86c8ae08053b07"
+        )
+        banner_svg = (self.root / "docs" / "assets" / "banner.svg").read_text(encoding="utf-8")
+        self.assertIn("AnyRoadMP 驾驶助手 · AstrBot 插件", banner_svg)
+        self.assertNotIn("PUBLIC DATA  /  OPTIONAL OPEN API", banner_svg)
 
     def test_config_descriptions_explain_what_each_option_changes(self) -> None:
         schema = json.loads((self.root / "_conf_schema.json").read_text(encoding="utf-8"))
