@@ -63,6 +63,25 @@ class ServiceBindingTests(unittest.IsolatedAsyncioTestCase):
         owner = await self.service.handle_text("我的绑定", "bot-a:user-1")
         self.assertIn("山城司机", owner)
 
+    async def test_compact_commands_have_the_same_business_effect_as_spaced_forms(self) -> None:
+        bound = await self.service.handle_text("绑定8393", "bot-a:user-1")
+        self.assertIn("绑定成功", bound)
+        self.assertIn("8393", bound)
+        self.assertIn("山城司机", bound)
+        whoami = await self.service.handle_text("我的绑定", "bot-a:user-1")
+        self.assertIn("8393", whoami)
+        self.assertEqual(self.client.calls, [("account_by_number", 8393)])
+
+        # 同一个业务入口、同一个绑定键，不依赖消息里存在空格。
+        compact_error = await self.service.handle_text("绑定abc", "bot-a:user-1")
+        self.assertEqual(compact_error, "")
+        self.assertEqual(self.client.calls, [("account_by_number", 8393)])
+
+        unbound = await self.service.handle_text("解绑", "bot-a:user-1")
+        self.assertIn("已解除你的司机绑定", unbound)
+        after_unbind = await self.service.handle_text("我的绑定", "bot-a:user-1")
+        self.assertIn("还没有绑定司机", after_unbind)
+
     async def test_rebinding_updates_only_the_caller_and_unbind_is_idempotent(self) -> None:
         await self.service.handle_text("绑定 8393", "bot-a:user-1")
         await self.service.handle_text("绑定 1024", "bot-a:user-1")

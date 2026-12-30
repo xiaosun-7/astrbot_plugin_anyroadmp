@@ -18,12 +18,12 @@ class ConfigurationError(AnyRoadMPError):
 
 
 class OpenApiNotConfigured(ConfigurationError):
-    """调用了需要「更多搜索」凭证的功能。"""
+    """调用了需要官方开放接口凭证的功能。"""
 
     def __init__(self) -> None:
         super().__init__(
-            "「找司机」「找车队」「车队 <标签>」目前还没开启。\n"
-            "请管理员在 AstrBot 插件设置里启用「更多搜索」，并填好 Key ID 与 Ed25519 私钥路径。"
+            "「位置」查询，以及「找司机」「找车队」「车队 <标签>」目前还没开启。\n"
+            "请管理员在 AstrBot 插件设置里启用「官方开放接口」，并填好 Key ID 与 Ed25519 私钥路径。"
         )
 
 

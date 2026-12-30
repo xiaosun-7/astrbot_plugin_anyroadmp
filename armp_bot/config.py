@@ -79,6 +79,7 @@ class Settings:
     display_servers: str = "image"
     display_traffic: str = "image"
     display_location: str = "image"
+    traffic_all_labels: bool = False
     leaderboard_page_size: int = 10
     event_limit: int = 5
     task_limit: int = 5
@@ -87,6 +88,12 @@ class Settings:
     open_api_enabled: bool = False
     armp_key_id: str = ""
     armp_private_key_path: str = ""
+
+    @property
+    def open_api_configured(self) -> bool:
+        """是否已具备调用官方个人接口的三项开关；具体文件校验仍由客户端完成。"""
+
+        return bool(self.open_api_enabled and self.armp_key_id and self.armp_private_key_path)
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any] | None) -> Settings:
@@ -120,6 +127,7 @@ class Settings:
             display_servers=_display_mode(src.get("display_servers")),
             display_traffic=_display_mode(src.get("display_traffic")),
             display_location=_display_mode(src.get("display_location")),
+            traffic_all_labels=_as_bool(src.get("traffic_all_labels", False)),
             leaderboard_page_size=_clamp_int(
                 src.get("leaderboard_page_size", 10),
                 name="leaderboard_page_size",

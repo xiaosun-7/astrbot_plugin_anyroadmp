@@ -194,9 +194,21 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         plugin._service = fake
         replies = await self._collect(plugin, _FakeEvent("查询 8393"))
         legacy_replies = await self._collect(plugin, _FakeEvent("/armp 查询 8393"))
+        compact_replies = await self._collect(plugin, _FakeEvent("查询8393"))
+        prefixed_compact_replies = await self._collect(plugin, _FakeEvent("/armp位置#8393"))
         self.assertEqual(replies, ["司机档案：正常"])
         self.assertEqual(legacy_replies, ["司机档案：正常"])
-        self.assertEqual(fake.received, [("查询 8393", "qq-official:user-1001")] * 2)
+        self.assertEqual(compact_replies, ["司机档案：正常"])
+        self.assertEqual(prefixed_compact_replies, ["司机档案：正常"])
+        self.assertEqual(
+            fake.received,
+            [
+                ("查询 8393", "qq-official:user-1001"),
+                ("查询 8393", "qq-official:user-1001"),
+                ("查询8393", "qq-official:user-1001"),
+                ("位置#8393", "qq-official:user-1001"),
+            ],
+        )
 
     async def test_bare_help_and_legacy_alias_open_help_instead_of_empty_reply(self) -> None:
         plugin = main.AnyRoadMPPlugin(context=object(), config={})
@@ -220,6 +232,19 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             "QUERY 7021",
             "／AnyRoadMP",
             "/armp 查询 7021",
+            "查询7021",
+            "位置7021",
+            "绑定#7021",
+            "排行周里程2",
+            "排行周2",
+            "车队榜月积分1",
+            "救援榜周2",
+            "活动event-2026",
+            "公告my-post",
+            "任务asia-prod-1",
+            "车队CITG",
+            "找司机张三",
+            "/armp查询7021",
         ):
             with self.subTest(matched=text):
                 self.assertIsNotNone(regex.search(text.strip()))
@@ -231,6 +256,9 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             "公告栏",
             "help",
             "x 查询 7021",
+            "排行周飞1",
+            "帮助我",
+            "位置abc",
         ):
             with self.subTest(unmatched=text):
                 self.assertIsNone(regex.search(text.strip()))
@@ -246,6 +274,32 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(unmentioned, ["功能菜单"])
         self.assertEqual(already_woken, [])
         self.assertEqual(fake.received, [("帮助", "qq-official:user-1001")])
+
+    async def test_compact_commands_are_handled_without_wake_and_woke_forms_stay_deduplicated(self) -> None:
+        plugin = main.AnyRoadMPPlugin(context=object(), config={})
+        fake = _FakeService(reply="已处理")
+        plugin._service = fake
+
+        for text in ("位置7021", "查询8393", "排行周里程2", "车队CITG"):
+            with self.subTest(unwoken_compact=text):
+                replies = [message async for message in plugin.handle_unmentioned_command(_FakeEvent(text))]
+                self.assertEqual(replies, ["已处理"])
+            with self.subTest(woken_compact=text):
+                replies = [
+                    message
+                    async for message in plugin.handle_unmentioned_command(_FakeEvent(text, is_at_or_wake_command=True))
+                ]
+                self.assertEqual(replies, ["已处理"])
+
+        # 旧空格写法已有标准处理器，即使 @ 了机器人也不能再回复一次。
+        for text in ("查询 8393", "排行 周 里程 2", "帮助"):
+            with self.subTest(woken_standard=text):
+                replies = [
+                    message
+                    async for message in plugin.handle_unmentioned_command(_FakeEvent(text, is_at_or_wake_command=True))
+                ]
+                self.assertEqual(replies, [])
+        self.assertEqual(len(fake.received), 8)
 
     async def test_binding_key_isolates_users_and_bots_but_survives_group_change(self) -> None:
         plugin = main.AnyRoadMPPlugin(context=object(), config={})

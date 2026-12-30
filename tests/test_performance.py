@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -71,16 +72,27 @@ class _ControlledLocationClient:
         self.live_started = asyncio.Event()
         self.release = asyncio.Event()
         self.closed = False
+        self.calls: list[str] = []
 
     async def account_by_number(self, number: int) -> dict:
+        self.calls.append("account")
         self.account_started.set()
         await self.release.wait()
         return {"account": {"id": 42, "name": "小孙"}}
 
-    async def live(self) -> dict:
+    async def open_player_live(self, driver_id: int) -> dict:
+        self.calls.append("open_player_live")
         self.live_started.set()
         await self.release.wait()
-        return LIVE_FIXTURE
+        return {
+            "data": {
+                "id": driver_id,
+                "online": True,
+                "server": "asia-prod-1",
+                "position": {"x": 120, "z": -30, "heading": 1.2},
+                "updatedAt": 1_798_510_760_000,
+            }
+        }
 
     async def close(self) -> None:
         self.closed = True
@@ -95,6 +107,7 @@ class _WarmClient:
         self.active = 0
         self.max_active = 0
         self.closed = False
+        self.flushes = 0
 
     async def _call(self, name: str, *args: object, payload: object | None = None) -> object:
         self.calls.append((name, *args))
@@ -162,6 +175,36 @@ class _WarmClient:
     async def close(self) -> None:
         self.closed = True
 
+    def flush_snapshot(self) -> None:
+        self.flushes += 1
+
+
+class _SlowAccountClient:
+    """三段档案立即可用，只有可选的基础资料被上游拖住。"""
+
+    def __init__(self) -> None:
+        self.account_started = asyncio.Event()
+        self.account_release = asyncio.Event()
+        self.account_calls = 0
+
+    async def account_by_number(self, number: int) -> dict:
+        self.account_calls += 1
+        self.account_started.set()
+        await self.account_release.wait()
+        return {"account": {"id": 42, "name": "小孙", "since": "2026-10-31"}}
+
+    async def career(self, driver_id: int) -> dict:
+        return PROFILE_FIXTURES
+
+    async def licence(self, driver_id: int) -> dict:
+        return LICENCE_FIXTURE
+
+    async def standing(self, driver_id: int) -> dict:
+        return STANDING_FIXTURE
+
+    async def close(self) -> None:
+        self.account_release.set()
+
 
 class LatencyBehaviorTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
@@ -194,21 +237,52 @@ class LatencyBehaviorTests(unittest.IsolatedAsyncioTestCase):
             "三段档案不等待账号查询，拿到已保存的 driver_id 后立即并发",
         )
 
-    async def test_explicit_location_fetches_identity_and_live_in_parallel(self) -> None:
-        client = _ControlledLocationClient()
+    async def test_bound_profile_does_not_wait_indefinitely_for_optional_account_details(self) -> None:
+        client = _SlowAccountClient()
         service = AnyRoadMPService(Settings(startup_warmup=False), client=client, base_dir=self.base_dir)
+        await service.bindings.bind("qq-main:u1", number=7021, driver_id=42, name="小孙", bound_at=1.0)
+        started = time.monotonic()
+        reply = await asyncio.wait_for(service.handle_text("查询", "qq-main:u1"), timeout=0.75)
+        elapsed = time.monotonic() - started
+        try:
+            self.assertLess(elapsed, 0.7, "可选基础资料最多额外等待 0.25 秒，不能拖住整条档案回复")
+            self.assertIn("小孙", reply)
+            self.assertIn("123.4 km", reply)
+            self.assertIn("部分公开资料暂时没有取到", reply)
+            self.assertNotIn("2026-10-31", reply)
+            self.assertEqual(client.account_calls, 1)
+            self.assertTrue((await service.bindings.get("qq-main:u1")).name == "小孙")
+        finally:
+            client.account_release.set()
+            await asyncio.sleep(0)
+            await service.close()
+
+    async def test_explicit_location_resolves_identity_then_asks_official_open_api(self) -> None:
+        client = _ControlledLocationClient()
+        settings = Settings.from_mapping(
+            {
+                "startup_warmup": False,
+                "open_api_enabled": True,
+                "armp_key_id": "ak_offline_test",
+                "armp_private_key_path": "test-only-ed25519.pem",
+            }
+        )
+        service = AnyRoadMPService(settings, client=client, base_dir=self.base_dir)
         task = asyncio.create_task(service.handle_text("位置 7021", "qq-main:u1"))
         try:
-            await asyncio.wait_for(
-                asyncio.gather(client.account_started.wait(), client.live_started.wait()), timeout=0.5
-            )
+            await asyncio.wait_for(client.account_started.wait(), timeout=0.5)
+            await asyncio.sleep(0)
+            self.assertEqual(client.calls, ["account"], "官方 live 需要账号 ID，必须先解析身份")
+            self.assertFalse(client.live_started.is_set())
             client.release.set()
+            await asyncio.wait_for(client.live_started.wait(), timeout=0.5)
             reply = await asyncio.wait_for(task, timeout=0.5)
         finally:
             client.release.set()
             await service.close()
         self.assertIn("小孙 在线位置", reply)
-        self.assertIn("X 120", reply)
+        self.assertIn("X 坐标　120", reply)
+        self.assertEqual(client.calls, ["account", "open_player_live"])
 
     async def test_decoding_account_envelope_for_bound_lookup_still_works(self) -> None:
         client = _ControlledClient()
@@ -260,11 +334,18 @@ class LatencyBehaviorTests(unittest.IsolatedAsyncioTestCase):
             drivers = [call[1] for call in client.calls if call[0] == method]
             self.assertEqual(sorted(drivers), [102, 103, 104, 105, 106], "只预热最近五个去重司机")
         self.assertEqual(
+            sorted(call[1] for call in client.calls if call[0] == "account_by_number"),
+            [7002, 7003, 7004, 7005, 7006],
+            "最近绑定司机的基础资料也必须预热，否则首次档案查询会等这一路冷请求",
+        )
+        self.assertEqual(client.calls[0], ("account_by_number", 7006), "最新绑定的档案请求应排在最前")
+        self.assertEqual(
             [call for call in client.calls if call[0] == "post"], [("post", "p5"), ("post", "p4"), ("post", "p3")]
         )
         self.assertLessEqual(client.max_active, 6, "后台预热必须受并发上限保护")
         self.assertGreaterEqual(client.max_active, 2, "独立页面和档案段应当并发，不能串行等待")
         self.assertEqual(client.active, 0)
+        self.assertEqual(client.flushes, 1, "预热完成应立即持久化公开快照，而不只依赖正常关闭")
 
     async def test_warmup_can_be_disabled_and_bind_still_primes_only_when_cache_is_on(self) -> None:
         disabled_client = _WarmClient(delay=0.0)
@@ -285,6 +366,7 @@ class LatencyBehaviorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("account_by_number", 7021), enabled_client.calls)
         for method in ("career", "licence", "standing"):
             self.assertIn((method, 42), enabled_client.calls)
+        self.assertEqual(enabled_client.flushes, 1, "绑定后的后台预热也应立即落盘")
 
     async def test_close_cancels_unfinished_background_prewarm(self) -> None:
         client = _WarmClient(delay=5.0)

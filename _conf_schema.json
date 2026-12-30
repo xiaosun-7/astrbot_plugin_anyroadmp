@@ -25,6 +25,12 @@
     "default": "图片展示",
     "options": ["图片展示", "文字展示"]
   },
+  "traffic_all_labels": {
+    "type": "bool",
+    "title": "路况卡标注全部城市",
+    "description": "关闭：只画在线热点定位环与胶囊；开启：显示386城小点、地名与必要引线。",
+    "default": false
+  },
   "display_location": {
     "type": "string",
     "title": "「位置」回复样式",
@@ -88,25 +94,25 @@
   },
   "open_api_enabled": {
     "type": "bool",
-    "title": "启用「更多搜索」",
-    "description": "开启昵称搜司机、名称找车队；需先配置凭据。",
+    "title": "启用官方开放接口",
+    "description": "开启位置、昵称搜司机、找车队；需先配置凭据。",
     "default": false
   },
   "armp_key_id": {
     "type": "string",
-    "title": "更多搜索 · Key ID",
+    "title": "开放接口 · Key ID",
     "description": "开放接口的 Key ID，不是私钥；未启用可留空。",
     "default": ""
   },
   "armp_private_key_path": {
     "type": "string",
-    "title": "更多搜索 · 私钥路径",
+    "title": "开放接口 · 私钥路径",
     "description": "PEM 私钥文件路径；相对路径基于插件数据目录。",
     "default": ""
   },
   "open_api_base": {
     "type": "string",
-    "title": "更多搜索 · 接口地址",
+    "title": "开放接口 · 接口地址",
     "description": "默认即可，仅接口迁移或测试时修改。",
     "default": "https://anyroadmp.com/open/v1"
   }

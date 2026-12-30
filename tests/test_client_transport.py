@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import tempfile
@@ -109,6 +110,51 @@ class ClientTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("+", signature)
         raw = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
         self.key.public_key().verify(raw, canonical.signing_string().encode("utf-8"))
+
+    async def test_player_location_uses_signed_official_live_endpoint_and_skips_public_trucks(self) -> None:
+        payload = {
+            "data": {
+                "id": 42,
+                "online": True,
+                "position": {"x": 120, "z": -30, "heading": 1.2},
+                "server": "asia-prod-1",
+            }
+        }
+        session = _Session([200], payload=payload)
+        async with self._client(session) as client:
+            first = await client.open_player_live(42)
+            second = await client.open_player_live(42)
+        self.assertEqual(first, payload)
+        self.assertEqual(second, payload)
+        self.assertEqual(len(session.calls), 1, "短时重复查询应复用同一份签名结果")
+        method, url, headers = session.calls[0]
+        self.assertEqual(method, "GET")
+        self.assertEqual(url, "https://anyroadmp.com/open/v1/players/42/live")
+        self.assertNotIn("/api/live", url)
+        canonical = build_canonical(
+            key_id=KEY_ID,
+            method=method,
+            url=url,
+            body=b"",
+            timestamp=int(headers[HEADER_TIMESTAMP]),
+            nonce=headers[HEADER_NONCE],
+        )
+        signature = headers[HEADER_SIGNATURE]
+        raw = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
+        self.key.public_key().verify(raw, canonical.signing_string().encode("utf-8"))
+
+    async def test_player_live_reuses_signed_response_for_at_most_five_seconds(self) -> None:
+        session = _Session([200], payload={"data": {"id": 42, "online": True}})
+        now = [100.0]
+        async with self._client(session) as client:
+            client._cache._clock = lambda: now[0]
+            await client.open_player_live(42)
+            now[0] = 104.9
+            await client.open_player_live(42)
+            self.assertEqual(len(session.calls), 1)
+            now[0] = 105.1
+            await client.open_player_live(42)
+        self.assertEqual(len(session.calls), 2, "超过 5 秒的在线状态应重新向官方接口取样")
 
     async def test_signed_server_failure_is_not_retried(self) -> None:
         session = _Session([503], payload={"items": []})
@@ -226,6 +272,55 @@ class ClientSnapshotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await later.servers(), {"servers": [{"id": "new"}]})
             await later.close()
             self.assertEqual(len(later_session.calls), 1)
+
+    async def test_public_profiles_and_identity_can_revalidate_past_the_old_three_ttl_cap(self) -> None:
+        now = [1_800_000_000.0]
+        session = _Session([200], payload={"account": {"id": 42, "name": "小孙"}})
+        client = AnyRoadMPClient(Settings(), session=session, wall_clock=lambda: now[0])
+        # 不提供 base_dir：只验证进程内时效；不建立网络连接。
+        original_clock = client._cache._clock
+        client._cache._clock = lambda: now[0]
+        try:
+            await client.account_by_number(7021)
+            await client.career(42)
+            snapshot = client._cache.snapshot()
+            identity = snapshot["https://anyroadmp.com/api/numbers/7021"]
+            self.assertAlmostEqual(identity.fresh_seconds, 300.0, places=3)
+            self.assertAlmostEqual(identity.usable_seconds, 2100.0, places=3)
+            career = snapshot["https://anyroadmp.com/api/drivers/42/career"]
+            self.assertAlmostEqual(career.fresh_seconds, 30.0, places=3)
+            self.assertAlmostEqual(career.usable_seconds, 330.0, places=3)
+
+            # 原实现把宽限截到 TTL 的 3 倍（90 秒）；新实现允许稳定档案越过这个点。
+            now[0] += 125.0
+            self.assertEqual(await client.career(42), {"account": {"id": 42, "name": "小孙"}})
+            self.assertEqual(len(session.calls), 2, "过期但仍在宽限内的档案先返回旧值，刷新在后台完成")
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            refreshed = client._cache.snapshot()["https://anyroadmp.com/api/drivers/42/career"]
+            self.assertAlmostEqual(refreshed.fresh_seconds, 30.0, places=2, msg="后台刷新已回源并重新起算新鲜期")
+        finally:
+            client._cache._clock = original_clock
+            await client.close()
+
+    async def test_flush_snapshot_writes_while_client_is_still_open(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="anyroadmp-snapshot-") as tmp:
+            now = 1_800_000_000.0
+            path = Path(tmp)
+            session = _Session([200], payload={"servers": [{"id": "asia-1"}]})
+            client = AnyRoadMPClient(Settings(), session=session, base_dir=path, wall_clock=lambda: now)
+            await client.servers()
+            self.assertFalse((path / "public_cache.json").exists())
+            try:
+                client.flush_snapshot()
+                self.assertTrue((path / "public_cache.json").is_file())
+                saved = json.loads((path / "public_cache.json").read_text(encoding="utf-8"))
+                self.assertIn("https://anyroadmp.com/api/servers", saved["entries"])
+                self.assertEqual(
+                    sorted(item.name for item in path.iterdir()), ["public_cache.json"], "原子落盘后不遗留临时文件"
+                )
+            finally:
+                await client.close()
 
     async def test_disabled_retention_never_creates_a_snapshot(self) -> None:
         with tempfile.TemporaryDirectory(prefix="anyroadmp-snapshot-") as tmp:

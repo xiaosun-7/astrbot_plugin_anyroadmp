@@ -99,9 +99,9 @@ def build_canonical(
         raise ConfigurationError("Key ID 格式有误，应形如 ak_ 开头的 16 位小写十六进制字符。")
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname:
-        raise ConfigurationError("「更多搜索」的接口地址必须是带主机名的 HTTPS 地址。")
+        raise ConfigurationError("「官方开放接口」的接口地址必须是带主机名的 HTTPS 地址。")
     if parts.username or parts.password or parts.fragment:
-        raise ConfigurationError("「更多搜索」的接口地址不能包含用户信息或片段。")
+        raise ConfigurationError("「官方开放接口」的接口地址不能包含用户信息或片段。")
     method_upper = method.strip().upper()
     if not method_upper:
         raise ConfigurationError("HTTP 方法不能为空。")
@@ -144,7 +144,7 @@ class Ed25519Signer:
             from cryptography.hazmat.primitives.serialization import load_pem_private_key
         except ImportError as exc:  # pragma: no cover - 环境缺依赖时给出可操作提示
             raise ConfigurationError(
-                "启用「更多搜索」需要 cryptography 依赖，请先执行 pip install cryptography。"
+                "启用「官方开放接口」需要 cryptography 依赖，请先执行 pip install cryptography。"
             ) from exc
         try:
             key = load_pem_private_key(private_key_pem, password=None)
@@ -164,7 +164,9 @@ class Ed25519Signer:
             # 仅在加载瞬间读取，不缓存为模块级变量。
             return cls(key_id, private_path.read_bytes())
         except OSError as exc:
-            raise ConfigurationError("找不到「更多搜索」的私钥文件，请检查插件设置里的「Ed25519 私钥路径」。") from exc
+            raise ConfigurationError(
+                "找不到「官方开放接口」的私钥文件，请检查插件设置里的「Ed25519 私钥路径」。"
+            ) from exc
 
     def sign(self, canonical: CanonicalRequest) -> str:
         try:

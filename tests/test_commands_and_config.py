@@ -10,8 +10,11 @@ from pathlib import Path
 
 from armp_bot import __version__
 from armp_bot.commands import (
+    ALIASES,
+    COMMAND_ENTRY_PATTERN,
     DIRECT_COMMAND_NAMES,
     CommandInput,
+    is_standard_command_entry,
     normalize_command_text,
     parse_command,
     parse_invocation,
@@ -88,6 +91,166 @@ class InvocationTests(unittest.TestCase):
         self.assertEqual(parse_command("/车队榜 月 积分 1"), CommandInput("vtc_ranking", ("月", "积分", "1")))
         self.assertEqual(parse_command("关于"), CommandInput("version", ()))
 
+    def test_all_direct_commands_work_without_any_spaces(self) -> None:
+        examples = {
+            "帮助": CommandInput("help", ()),
+            "版本": CommandInput("version", ()),
+            "绑定信息": CommandInput("whoami", ()),
+            "我的绑定": CommandInput("whoami", ()),
+            "绑定7021": CommandInput("bind", ("7021",)),
+            "绑定#7021": CommandInput("bind", ("#7021",)),
+            "解绑": CommandInput("unbind", ()),
+            "查询7021": CommandInput("profile", ("7021",)),
+            "查7021": CommandInput("profile", ("7021",)),
+            "位置7021": CommandInput("location", ("7021",)),
+            "在哪里#7021": CommandInput("location", ("#7021",)),
+            "排行周里程1": CommandInput("ranking", ("周", "里程", "1")),
+            "排行榜月积分2": CommandInput("ranking", ("月", "积分", "2")),
+            "rankweekkm2": CommandInput("ranking", ("week", "km", "2")),
+            "车队榜周里程1": CommandInput("vtc_ranking", ("周", "里程", "1")),
+            "车队排行榜月积分2": CommandInput("vtc_ranking", ("月", "积分", "2")),
+            "vtcrankmonthpoints3": CommandInput("vtc_ranking", ("month", "points", "3")),
+            "救援榜周2": CommandInput("rescue", ("周", "2")),
+            "救援排行月3": CommandInput("rescue", ("月", "3")),
+            "rescuemonth2": CommandInput("rescue", ("month", "2")),
+            "服务器状态": CommandInput("servers", ()),
+            "在线分布": CommandInput("traffic", ()),
+            "游戏时间": CommandInput("clock", ()),
+            "活动12": CommandInput("events", ("12",)),
+            "活动event-2026": CommandInput("events", ("event-2026",)),
+            "公告2": CommandInput("posts", ("2",)),
+            "公告my-post": CommandInput("posts", ("my-post",)),
+            "任务asia-prod-1": CommandInput("tasks", ("asia-prod-1",)),
+            "主播列表": CommandInput("streams", ()),
+            "官方机构": CommandInput("roles", ()),
+            "找司机张三": CommandInput("find_driver", ("张三",)),
+            "find张三": CommandInput("find_driver", ("张三",)),
+            "找车队远航物流": CommandInput("find_vtc", ("远航物流",)),
+            "车队搜索远航": CommandInput("find_vtc", ("远航",)),
+            "车队CITG": CommandInput("vtc_tag", ("CITG",)),
+            "查车队#CITG": CommandInput("vtc_tag", ("#CITG",)),
+            "车队#CITG": CommandInput("vtc_tag", ("#CITG",)),
+            "vtcCITG": CommandInput("vtc_tag", ("CITG",)),
+        }
+        entry_pattern = re.compile(COMMAND_ENTRY_PATTERN)
+        for raw, expected in examples.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(parse_command(raw), expected)
+                self.assertEqual(parse_invocation(raw), expected)
+                self.assertIsNotNone(entry_pattern.search(raw))
+
+    def test_every_registered_alias_supports_its_compact_argument_form(self) -> None:
+        suffix_by_command = {
+            "bind": (("7021", ("7021",)), ("#7021", ("#7021",))),
+            "profile": (("7021", ("7021",)),),
+            "location": (("7021", ("7021",)), ("#7021", ("#7021",))),
+            "ranking": (("周里程1", ("周", "里程", "1")),),
+            "vtc_ranking": (("月积分2", ("月", "积分", "2")),),
+            "rescue": (("周2", ("周", "2")),),
+            "events": (("12", ("12",)), ("event-2026", ("event-2026",))),
+            "posts": (("2", ("2",)), ("my-post", ("my-post",))),
+            "tasks": (("asia-prod-1", ("asia-prod-1",)),),
+            "find_driver": (("张三", ("张三",)),),
+            "find_vtc": (("远航物流", ("远航物流",)),),
+            "vtc_tag": (("CITG", ("CITG",)), ("#CITG", ("#CITG",))),
+        }
+        for alias, command in ALIASES.items():
+            for suffix, args in suffix_by_command.get(command, (("", ()),)):
+                raw = alias.upper() + suffix
+                expected = CommandInput(command, args)
+                with self.subTest(alias=alias, raw=raw):
+                    self.assertEqual(parse_command(raw), expected)
+
+    def test_compact_ranking_and_rescue_accept_reordered_or_omitted_parts(self) -> None:
+        for raw, expected in {
+            "排行周": ("周",),
+            "排行2": ("2",),
+            "排行周2": ("周", "2"),
+            "排行里程月2": ("里程", "月", "2"),
+            "排行week2": ("week", "2"),
+            "排行w2": ("w", "2"),
+            "排行totalpoints10": ("total", "points", "10"),
+            "车队榜2": ("2",),
+            "车队榜本月趟数3": ("本月", "趟数", "3"),
+            "救援榜2": ("2",),
+            "救援榜周2": ("周", "2"),
+            "rescueM2": ("M", "2"),
+        }.items():
+            with self.subTest(raw=raw):
+                parsed = parse_command(raw)
+                self.assertIsNotNone(parsed)
+                self.assertEqual(parsed.args, expected)
+                self.assertRegex(raw, COMMAND_ENTRY_PATTERN)
+
+    def test_almost_matching_compact_chat_is_not_treated_as_a_command(self) -> None:
+        for raw in (
+            "查询一下7021",
+            "位置abc",
+            "绑定abc",
+            "排行周飞1",
+            "排行飞1",
+            "排行周里程1啊",
+            "救援榜飞2",
+            "公告栏",
+            "服务器状态异常",
+            "时间怎么算",
+            "帮助我",
+            "车队是什么",
+            "任务是什么",
+            "我要查询7021",
+            "armp查询7021",
+        ):
+            with self.subTest(raw=raw):
+                self.assertIsNone(parse_invocation(raw))
+                self.assertIsNone(parse_command(raw))
+
+        # 排行/救援用完整后缀校验；其余带自由文本或宽边界的入口只在
+        # service 拿到参数后判定合法性，不能被正则过滤器抢答“帮助我”。
+        for raw in (
+            "排行周飞1",
+            "排行飞1",
+            "排行周里程1啊",
+            "救援榜飞2",
+            "帮助我",
+            "查询7021abc",
+            "绑定7021手机号",
+            "公告a",
+            "活动abc",
+            "任务!",
+            "车队CITG啊",
+        ):
+            with self.subTest(no_false_wake=raw):
+                self.assertIsNone(re.search(COMMAND_ENTRY_PATTERN, raw))
+
+    def test_slash_prefixed_compact_forms_and_standard_filter_boundary(self) -> None:
+        for raw, expected in {
+            "/armp查询7021": CommandInput("profile", ("7021",)),
+            "/armp位置#7021": CommandInput("location", ("#7021",)),
+            "／AR排行周里程2": CommandInput("ranking", ("周", "里程", "2")),
+            "/anyroadmp车队榜月积分1": CommandInput("vtc_ranking", ("月", "积分", "1")),
+            "/armp 排行 周 里程 2": CommandInput("ranking", ("周", "里程", "2")),
+            "armp": CommandInput("help", ()),
+        }.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(parse_invocation(raw), expected)
+                self.assertIsNotNone(re.search(COMMAND_ENTRY_PATTERN, raw))
+
+        # AstrBot 标准过滤器区分大小写且只认空白边界；带 @ 的紧凑写法
+        # 必须由正则入口处理，标准写法仍只走原有入口，防止重复回复。
+        for standard in ("查询 7021", "排行 周 里程 2", "服务器状态", "armp"):
+            with self.subTest(standard=standard):
+                self.assertTrue(is_standard_command_entry(standard))
+        for compact in (
+            "查询7021",
+            "位置7021",
+            "QUERY 7021",
+            "@机器人 位置7021",
+            "/armp查询7021",
+            "哎呀 查询7021",
+        ):
+            with self.subTest(compact=compact):
+                self.assertFalse(is_standard_command_entry(compact))
+
 
 class SettingsTests(unittest.TestCase):
     def test_defaults_are_usable_without_any_dashboard_configuration(self) -> None:
@@ -156,6 +319,11 @@ class SettingsTests(unittest.TestCase):
             (mixed.display_servers, mixed.display_traffic, mixed.display_location),
             ("text", "image", "text"),
         )
+        self.assertFalse(defaults.traffic_all_labels)
+        for raw in ("on", "yes", 1, True):
+            self.assertTrue(Settings.from_mapping({"traffic_all_labels": raw}).traffic_all_labels)
+        for raw in ("off", "no", 0, False):
+            self.assertFalse(Settings.from_mapping({"traffic_all_labels": raw}).traffic_all_labels)
 
 
 class ReleaseMetadataTests(unittest.TestCase):
@@ -190,7 +358,7 @@ class ReleaseMetadataTests(unittest.TestCase):
         metadata = (ROOT / "metadata.yaml").read_text(encoding="utf-8")
         matched = re.search(r"^version:\s*([^\s#]+)\s*$", metadata, re.MULTILINE)
         self.assertIsNotNone(matched)
-        self.assertEqual(__version__, "1.3.2")
+        self.assertEqual(__version__, "1.6.7")
         self.assertEqual(matched.group(1).strip("'\""), __version__)
         self.assertIn("name: astrbot_plugin_anyroadmp", metadata)
         self.assertIn("astrbot_version:", metadata)

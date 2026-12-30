@@ -33,7 +33,8 @@ class SingleFlightCache(Generic[T]):
 
     - ``ttl <= 0`` 关闭缓存，但仍保留同一时刻同 key 的在途请求合并。
     - ``stale_grace_seconds`` 开启 stale-while-revalidate：超过新鲜期、仍在
-      宽限期内时先返回旧值，并只启动一个后台刷新任务。
+      宽限期内时先返回旧值，并只启动一个后台刷新任务。宽限期由调用方显式
+      指定；实时接口传短窗口，较稳定的目录、身份与档案接口可传更长窗口。
     - 回源抛错不写入失败结果；后台刷新失败时短暂冷却，已有快照不会卡住
       Future，也不会被错误覆盖。
     - 单进程内有效；是否持久化由客户端决定，缓存本身只存在内存里。
@@ -107,11 +108,10 @@ class SingleFlightCache(Generic[T]):
 
         task = self._inflight.get(key)
         if entry is not None and effective_ttl > 0:
-            # 宽限期由配置上限与 TTL 成比例决定；调用方不能靠 stale_grace 绕过 TTL=0。
-            usable_until = min(entry.stale_until, entry.expires_at + effective_ttl * 3)
-            if usable_until > now and effective_grace > 0:
+            # 调用方显式传入的 stale_grace 决定宽限期；TTL=0 仍无条件跳过旧缓存。
+            if entry.stale_until > now and effective_grace > 0:
                 if task is None and now >= entry.retry_at:
-                    self._start(key, loader, effective_ttl, min(effective_grace, effective_ttl * 3))
+                    self._start(key, loader, effective_ttl, effective_grace)
                 return entry.value
             self._entries.pop(key, None)
         elif effective_ttl <= 0:

@@ -14,14 +14,17 @@ from typing import Any
 from . import formatters as ui
 from .bindings import Binding, BindingStore
 from .client import AnyRoadMPClient
-from .commands import CommandInput, parse_command
+from .commands import RANKING_METRICS, RANKING_PERIODS, RESCUE_PERIODS, CommandInput, parse_command
 from .config import Settings
-from .errors import AnyRoadMPError, BindingError, InputError, NotFoundError
+from .errors import AnyRoadMPError, BindingError, ConfigurationError, InputError, NotFoundError, OpenApiNotConfigured
 
 LOGGER = logging.getLogger(__name__)
 _WARMUP_CONCURRENCY = 6
 _WARMUP_DRIVERS = 5
 _WARMUP_POST_DETAILS = 3
+# 已绑定司机的 driver_id 与昵称已在本地；基础资料只用于补充加入日期等展示字段。
+# 三段档案就绪后再给基础资料至多一小段额外等待，慢请求继续在后台完成，不拖住整条回复。
+_PROFILE_ACCOUNT_WAIT_SECONDS = 0.25
 
 _NUMBER_RE = re.compile(r"^#?(\d{1,10})$")
 _POSITIVE_INT_RE = re.compile(r"^\d{1,4}$")
@@ -33,38 +36,9 @@ _TAG_RE = re.compile(r"^#?([A-Za-z0-9_-]{1,16})$")
 _RANK_USAGE = "用法：排行 [周|月|总] [里程|趟数|积分] [页码]\n例如：排行 周 里程 2"
 _VTC_RANK_USAGE = "用法：车队榜 [周|月|总] [里程|趟数|积分] [页码]\n例如：车队榜 月 积分 1"
 _RESCUE_USAGE = "用法：救援榜 [周|月] [页码]\n例如：救援榜 周 2"
-_PERIODS = {
-    "周": "week",
-    "本周": "week",
-    "week": "week",
-    "w": "week",
-    "月": "month",
-    "本月": "month",
-    "month": "month",
-    "m": "month",
-    "总": "all",
-    "总榜": "all",
-    "all": "all",
-    "total": "all",
-    "生涯": "all",
-}
-_METRICS = {
-    "里程": "km",
-    "km": "km",
-    "公里": "km",
-    "distance": "km",
-    "趟数": "jobs",
-    "趟": "jobs",
-    "交付": "jobs",
-    "任务": "jobs",
-    "jobs": "jobs",
-    "job": "jobs",
-    "积分": "points",
-    "分": "points",
-    "points": "points",
-    "point": "points",
-    "pts": "points",
-}
+_PERIODS = RANKING_PERIODS
+_METRICS = RANKING_METRICS
+_RESCUE_PERIODS = RESCUE_PERIODS
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +107,18 @@ class AnyRoadMPService:
             raise
         except Exception as exc:
             LOGGER.debug("AnyRoadMP profile warmup failed: %s", type(exc).__name__)
+        self._flush_client_snapshot()
+
+    def _flush_client_snapshot(self) -> None:
+        """把刚预热的公开结果写入磁盘，避免进程被直接结束时丢失热缓存。"""
+
+        flush = getattr(self.client, "flush_snapshot", None)
+        if not callable(flush):
+            return
+        try:
+            flush()
+        except Exception as exc:
+            LOGGER.debug("AnyRoadMP snapshot flush failed: %s", type(exc).__name__)
 
     def start_warmup(self) -> asyncio.Task[Any] | None:
         """在插件就绪后把常用查询放到后台预热，立即返回。"""
@@ -162,32 +148,42 @@ class AnyRoadMPService:
                     LOGGER.debug("AnyRoadMP warmup skipped one endpoint: %s", type(exc).__name__)
                     return None
 
-        jobs: list[Callable[[], Any]] = [
-            self.client.servers,
-            self.client.live,
-            self.client.catalog,
-            self.client.events,
-            self.client.posts,
-            lambda: self.client.tasks(self.settings.default_server or None),
-            lambda: self.client.leaderboard("week", "km"),
-            lambda: self.client.vtc_rankings("week", "km"),
-            lambda: self.client.rescue_rankings("week"),
-            self.client.streams,
-            self.client.roles,
-        ]
+        # 最近绑定司机的完整档案排在最前；其中司机号到账号的基础资料也必须预热，
+        # 否则首次「查询」会被这一路遗漏的冷请求拖慢。每组四项受并发信号量保护。
+        jobs: list[Callable[[], Any]] = []
         try:
             if self.bindings is not None:
                 for binding in await self.bindings.recent(limit=_WARMUP_DRIVERS):
-                    # 默认显式传参，避免闭包晚绑定；每个司机只预热一次档案。
+                    number, driver_id = int(binding.number), int(binding.driver_id)
                     jobs.extend(
-                        (lambda driver_id=int(binding.driver_id), method=method: method(driver_id))
-                        for method in (self.client.career, self.client.licence, self.client.standing)
+                        (
+                            lambda number=number: self.client.account_by_number(number),
+                            lambda driver_id=driver_id: self.client.career(driver_id),
+                            lambda driver_id=driver_id: self.client.licence(driver_id),
+                            lambda driver_id=driver_id: self.client.standing(driver_id),
+                        )
                     )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             # 绑定文件异常留给明确的命令反馈；不阻断公共数据预热。
             LOGGER.debug("AnyRoadMP warmup skipped bindings: %s", type(exc).__name__)
+
+        jobs.extend(
+            (
+                self.client.servers,
+                self.client.live,
+                self.client.catalog,
+                self.client.events,
+                self.client.posts,
+                lambda: self.client.tasks(self.settings.default_server or None),
+                lambda: self.client.leaderboard("week", "km"),
+                lambda: self.client.vtc_rankings("week", "km"),
+                lambda: self.client.rescue_rankings("week"),
+                self.client.streams,
+                self.client.roles,
+            )
+        )
         await asyncio.gather(*(guarded(job) for job in jobs))
 
         # 列表返回的文章不含正文；只预热最新的几篇详情，不猜测或请求全部历史文章。
@@ -201,6 +197,7 @@ class AnyRoadMPService:
             raise
         except Exception as exc:
             LOGGER.debug("AnyRoadMP warmup skipped post details: %s", type(exc).__name__)
+        self._flush_client_snapshot()
 
     # ------------------------------------------------------------------ entry
     async def handle_text(self, raw: str, binding_key: str) -> str:
@@ -410,15 +407,29 @@ class AnyRoadMPService:
             # 已绑定：driver_id 已在本地，把基础资料也放进同一次并发，既不用等账号查询
             # 才启动三段档案请求，也能继续取得加入日期等基础字段。
             driver_id = binding.driver_id
-            combined = await asyncio.gather(
-                self.client.account_by_number(number),
+            account_task = self._spawn_background(self.client.account_by_number(number))
+            results = await asyncio.gather(
                 self.client.career(driver_id),
                 self.client.licence(driver_id),
                 self.client.standing(driver_id),
                 return_exceptions=True,
             )
-            account_result, *results = combined
-            if isinstance(account_result, BaseException):
+            try:
+                account_result: Any = await asyncio.wait_for(
+                    asyncio.shield(account_task), timeout=_PROFILE_ACCOUNT_WAIT_SECONDS
+                )
+                account_pending = False
+            except TimeoutError:
+                # 未被取消的后台任务会继续完成并写入单飞缓存，下一条查询直接命中。
+                account_result = None
+                account_pending = True
+                unavailable = True
+            except Exception as exc:
+                account_result = exc
+                account_pending = False
+            if account_pending:
+                account = {"id": driver_id, "name": binding.name, "number": binding.number}
+            elif isinstance(account_result, BaseException):
                 if not isinstance(account_result, AnyRoadMPError):
                     raise account_result
                 account = {"id": driver_id, "name": binding.name, "number": binding.number}
@@ -441,25 +452,24 @@ class AnyRoadMPService:
 
     async def _location(self, command: CommandInput, key: str, *, with_image: bool = True) -> CommandReply:
         number, binding = await self._resolve_driver(command.args, key)
+        if not self.settings.open_api_enabled:
+            raise OpenApiNotConfigured()
+        if not self.settings.armp_key_id:
+            raise ConfigurationError("已启用「官方开放接口」，但还没填 Key ID。")
+        if not self.settings.armp_private_key_path:
+            raise ConfigurationError("已启用「官方开放接口」，但还没填 Ed25519 私钥路径。")
         if binding is not None:
             driver_id, name = binding.driver_id, binding.name
-            live = await self.client.live()
         else:
-            # 指定司机号时，不必等昵称查明才能取公开路况；两个请求并行。
-            identity_task = asyncio.create_task(self._account_identity_by_number(number))
-            live_task = asyncio.create_task(self.client.live())
-            try:
-                driver_id, name = await identity_task
-            except BaseException:
-                live_task.cancel()
-                await asyncio.gather(live_task, return_exceptions=True)
-                raise
-            live = await live_task
-        text = ui.format_driver_live(live, int(driver_id), name=name)
+            # 官方个人定位接口需要账号 ID；公开司机号先解析身份，再调官方在线状态。
+            driver_id, name = await self._account_identity_by_number(number)
+        live = await self.client.open_player_live(int(driver_id))
+        view = ui.normalize_official_live(live, driver_id=int(driver_id))
+        text = ui.format_location(view, name=name, driver_id=int(driver_id))
         image = None
         if with_image:
             image = await self._render_card(
-                "render_location_card", live, int(driver_id), name=name, now_ms=self._now_ms()
+                "render_location_card", view, int(driver_id), name=name, now_ms=self._now_ms()
             )
         return CommandReply(text, image)
 
@@ -510,18 +520,8 @@ class AnyRoadMPService:
         )
 
     async def _rescue(self, command: CommandInput, key: str) -> str:
-        periods = {
-            "周": "week",
-            "本周": "week",
-            "week": "week",
-            "w": "week",
-            "月": "month",
-            "本月": "month",
-            "month": "month",
-            "m": "month",
-        }
         period, _, page = self._rank_args(
-            command.args, usage=_RESCUE_USAGE, periods=periods, metrics={}, allow_metric=False
+            command.args, usage=_RESCUE_USAGE, periods=_RESCUE_PERIODS, metrics={}, allow_metric=False
         )
         payload = await self.client.rescue_rankings(period)
         return ui.format_rescue_ranking(
@@ -544,7 +544,14 @@ class AnyRoadMPService:
         now_ms = self._now_ms()
         text = ui.format_traffic(live, city_items, limit=6, now_ms=now_ms)
         image = (
-            await self._render_card("render_traffic_card", live, city_items, limit=6, now_ms=now_ms)
+            await self._render_card(
+                "render_traffic_card",
+                live,
+                city_items,
+                limit=6,
+                now_ms=now_ms,
+                all_labels=self.settings.traffic_all_labels,
+            )
             if with_image
             else None
         )
@@ -619,7 +626,7 @@ class AnyRoadMPService:
     # ------------------------------------------------------------------ official open API
     async def _find_driver(self, command: CommandInput, key: str) -> str:
         if not command.args:
-            raise InputError("用法：找司机 <昵称关键词>\n这是「更多搜索」功能，由管理员开启后可用。")
+            raise InputError("用法：找司机 <昵称关键词>\n这是「官方开放接口」功能，由管理员开启后可用。")
         keyword = " ".join(command.args).strip()
         if len(keyword) > 50:
             raise InputError("搜索关键词请控制在 50 个字符以内。")
@@ -628,7 +635,7 @@ class AnyRoadMPService:
 
     async def _find_vtc(self, command: CommandInput, key: str) -> str:
         if not command.args:
-            raise InputError("用法：找车队 <名称关键词>\n这是「更多搜索」功能，由管理员开启后可用。")
+            raise InputError("用法：找车队 <名称关键词>\n这是「官方开放接口」功能，由管理员开启后可用。")
         keyword = " ".join(command.args).strip()
         if len(keyword) > 50:
             raise InputError("搜索关键词请控制在 50 个字符以内。")

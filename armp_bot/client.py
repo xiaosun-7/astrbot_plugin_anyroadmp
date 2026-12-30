@@ -43,6 +43,11 @@ _RETRYABLE_STATUS = frozenset({500, 502, 503, 504})
 _CACHE_SNAPSHOT_VERSION = 1
 _CACHE_SNAPSHOT_NAME = "public_cache.json"
 _CACHE_SNAPSHOT_LIMIT = 512
+# 司机号到账号的映射变化很少：仍按配置刷新，但至少新鲜 5 分钟、可无感回旧 30 分钟。
+_IDENTITY_MIN_TTL = 300.0
+_IDENTITY_MIN_STALE = 1800.0
+# 档案统计不是实时位置：新鲜期遵循用户配置，过期后至少允许 5 分钟先回旧值并后台刷新。
+_PROFILE_MIN_STALE = 300.0
 
 
 def _segment(value: object) -> str:
@@ -115,7 +120,7 @@ class AnyRoadMPClient:
         session, owns = self._session, self._owns_session
         self._session = None
         if not self._closed:
-            self._save_snapshot()
+            self.flush_snapshot()
         self._closed = True
         self._cache.clear()
         if session is not None and owns and not getattr(session, "closed", True):
@@ -210,6 +215,12 @@ class AnyRoadMPClient:
         except (OSError, TypeError, ValueError) as exc:
             LOGGER.debug("AnyRoadMP cache snapshot was not saved: %s", type(exc).__name__)
 
+    def flush_snapshot(self) -> None:
+        """立即把当前有效公开缓存原子落盘；关闭后在途加载不再写盘。"""
+
+        if not self._closed:
+            self._save_snapshot()
+
     async def __aenter__(self) -> AnyRoadMPClient:
         self._ensure_http()
         return self
@@ -229,12 +240,12 @@ class AnyRoadMPClient:
         if self._signer is None:
             key_id = self._settings.armp_key_id
             if not key_id:
-                raise ConfigurationError("已启用「更多搜索」，但还没填 Key ID。")
+                raise ConfigurationError("已启用「官方开放接口」，但还没填 Key ID。")
             path = self._settings.resolve_private_key_path(self._base_dir)
             if path is None:
-                raise ConfigurationError("已启用「更多搜索」，但还没填 Ed25519 私钥路径。")
+                raise ConfigurationError("已启用「官方开放接口」，但还没填 Ed25519 私钥路径。")
             if not path.is_file():
-                raise ConfigurationError("「更多搜索」的私钥文件不存在，请检查插件设置里的 Ed25519 私钥路径。")
+                raise ConfigurationError("「官方开放接口」的私钥文件不存在，请检查插件设置里的 Ed25519 私钥路径。")
             self._signer = Ed25519Signer.from_file(key_id, path)
         return self._signer
 
@@ -269,7 +280,7 @@ class AnyRoadMPClient:
                         raise NotFoundError(not_found)
                     if signed and status in (401, 403):
                         raise ConfigurationError(
-                            "「更多搜索」鉴权未通过。请检查 Key ID、Ed25519 私钥与 AnyRoadMP 登记的公钥是否一致。"
+                            "「官方开放接口」鉴权未通过。请检查 Key ID、Ed25519 私钥与 AnyRoadMP 登记的公钥是否一致。"
                         )
                     if status == 429:
                         raise UpstreamError("AnyRoadMP 请求有点频繁，请稍后再试。", status=429)
@@ -336,15 +347,17 @@ class AnyRoadMPClient:
         params: Mapping[str, Any] | None = None,
         *,
         not_found: str = "没有找到对应的数据。",
+        max_ttl: float | None = None,
     ) -> Any:
         self._ensure_signer()
         assert path.startswith("/")
         qs = _query(params)
         url = f"{self._settings.open_api_base}{path}" + (f"?{qs}" if qs else "")
+        ttl = self._settings.cache_ttl_seconds if max_ttl is None else min(self._settings.cache_ttl_seconds, max_ttl)
         return await self._cache.get_or_load(
             "open:" + url,
             lambda: self._request_json("GET", url, signed=True, not_found=not_found),
-            ttl=self._settings.cache_ttl_seconds,
+            ttl=ttl,
             stale_grace=0.0,
         )
 
@@ -364,23 +377,43 @@ class AnyRoadMPClient:
         return await self._public("/api/catalog", ttl=ttl)
 
     async def account_by_number(self, number: int | str) -> dict[str, Any]:
+        base_ttl = float(self._settings.cache_ttl_seconds)
+        if base_ttl <= 0:
+            ttl, stale = 0.0, 0.0
+        else:
+            ttl = max(base_ttl, _IDENTITY_MIN_TTL)
+            configured_stale = float(self._settings.cache_stale_seconds)
+            stale = max(configured_stale, _IDENTITY_MIN_STALE) if configured_stale > 0 else 0.0
         return await self._public(
-            f"/api/numbers/{_segment(number)}", not_found="没有找到这个司机号，请检查号码是否正确。"
+            f"/api/numbers/{_segment(number)}",
+            ttl=ttl,
+            stale_grace=stale,
+            not_found="没有找到这个司机号，请检查号码是否正确。",
         )
+
+    def _profile_stale_grace(self) -> float:
+        configured = float(self._settings.cache_stale_seconds)
+        return max(configured, _PROFILE_MIN_STALE) if configured > 0 else 0.0
 
     async def career(self, driver_id: int | str) -> dict[str, Any]:
         return await self._public(
-            f"/api/drivers/{_segment(driver_id)}/career", not_found="这位司机还没有公开生涯数据。"
+            f"/api/drivers/{_segment(driver_id)}/career",
+            stale_grace=self._profile_stale_grace(),
+            not_found="这位司机还没有公开生涯数据。",
         )
 
     async def licence(self, driver_id: int | str) -> dict[str, Any]:
         return await self._public(
-            f"/api/drivers/{_segment(driver_id)}/licence", not_found="暂时没有这位司机的驾照数据。"
+            f"/api/drivers/{_segment(driver_id)}/licence",
+            stale_grace=self._profile_stale_grace(),
+            not_found="暂时没有这位司机的驾照数据。",
         )
 
     async def standing(self, driver_id: int | str) -> dict[str, Any]:
         return await self._public(
-            f"/api/drivers/{_segment(driver_id)}/standing", not_found="暂时没有这位司机的信誉数据。"
+            f"/api/drivers/{_segment(driver_id)}/standing",
+            stale_grace=self._profile_stale_grace(),
+            not_found="暂时没有这位司机的信誉数据。",
         )
 
     async def leaderboard(self, period: str, by: str) -> dict[str, Any]:
@@ -429,4 +462,9 @@ class AnyRoadMPClient:
         return await self._open(f"/vtcs/by-tag/{_segment(tag)}", not_found="没有找到这个标签的车队。")
 
     async def open_player_live(self, driver_id: int | str) -> dict[str, Any]:
-        return await self._open(f"/players/{_segment(driver_id)}/live", not_found="这名司机当前没有公开的实时位置。")
+        # 在线状态是实时信息：即使公共缓存配置更长，也只复用最多 5 秒内的结果，且不返回过期宽限值。
+        return await self._open(
+            f"/players/{_segment(driver_id)}/live",
+            not_found="没有找到这名司机的在线状态。",
+            max_ttl=5.0,
+        )

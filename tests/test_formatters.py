@@ -72,11 +72,10 @@ class FormatterTests(unittest.TestCase):
                 [
                     "🚛 AnyRoadMP 驾驶助手",
                     "查司机、路况、榜单和动态",
-                    "直接发送指令，不用加前缀",
+                    "直接发送，空格可省略",
                     "",
                     "👤 我的资料",
                     "查询 [司机号] · 看档案与信誉",
-                    "位置 [司机号] · 查实时位置",
                     "绑定 <司机号> · 绑定当前账号",
                     "我的绑定 · 查看当前绑定",
                     "解绑 · 解除当前绑定",
@@ -100,7 +99,8 @@ class FormatterTests(unittest.TestCase):
                     "主播 · 推荐主播列表",
                     "机构 · 官方机构与招募",
                     "",
-                    "🔎 更多搜索",
+                    "🔎 官方开放接口",
+                    "位置 [司机号] · 官方实时位置",
                     "找司机 <关键词> · 按昵称搜",
                     "找车队 <关键词> · 按名称搜",
                     "车队 <标签> · 查看车队详情",
@@ -134,11 +134,58 @@ class FormatterTests(unittest.TestCase):
             with self.subTest(unwanted=unwanted):
                 self.assertNotIn(unwanted, source)
 
-    def test_unconfigured_search_error_uses_friendly_feature_name(self) -> None:
+    def test_unconfigured_open_api_error_lists_location_and_search(self) -> None:
         text = OpenApiNotConfigured().user_message
-        self.assertIn("更多搜索", text)
+        self.assertIn("位置", text)
+        self.assertIn("官方开放接口", text)
         self.assertIn("还没开启", text)
-        self.assertNotIn("开放 API", text)
+        self.assertNotIn("更多搜索", text)
+
+    def test_official_live_normalizes_status_and_never_guesses_position(self) -> None:
+        online = formatters.normalize_official_live(
+            {
+                "data": {
+                    "player": {"is_online": True},
+                    "position": {"x": "120.5", "z": -340.25, "heading": 180},
+                    "server_name": "asia-prod-1",
+                    "city": {"name": "柏林"},
+                    "updated_at": 1_798_510_760,
+                }
+            },
+            driver_id=7021,
+        )
+        self.assertIs(online["online"], True)
+        self.assertEqual(online["driver_id"], 7021)
+        self.assertEqual(online["x"], 120.5)
+        self.assertEqual(online["z"], -340.25)
+        self.assertAlmostEqual(online["heading"], 3.14159265, places=6)
+        self.assertEqual(online["server"], "asia-prod-1")
+        self.assertEqual(online["city"], "柏林")
+        self.assertEqual(online["ts"], 1_798_510_760_000)
+
+        offline = formatters.normalize_official_live({"live": {"online": False, "position": {"x": 1, "z": 2}}})
+        self.assertIs(offline["online"], False)
+        unknown = formatters.normalize_official_live({"ok": True, "requestId": "abc"})
+        self.assertIsNone(unknown["online"])
+        self.assertIsNone(unknown["x"])
+
+    def test_location_text_distinguishes_online_position_status_only_and_offline(self) -> None:
+        located = formatters.format_location(
+            {"online": True, "server": "asia-prod-1", "x": 120.4, "z": -30.6, "heading": 1.25, "ts": 1_798_510_760_000},
+            name="小孙",
+        )
+        self.assertIn("小孙 在线位置", located)
+        self.assertIn("X 坐标　120", located)
+        self.assertIn("Z 坐标　-31", located)
+        self.assertIn("朝向　1.25 rad", located)
+        status_only = formatters.format_location({"online": True, "server": "eu-1"}, name="小孙")
+        self.assertIn("当前在线", status_only)
+        self.assertIn("未返回坐标", status_only)
+        offline = formatters.format_location({"online": False, "server": "eu-1"}, name="小孙")
+        self.assertIn("当前离线", offline)
+        self.assertNotIn("不在当前公开节点", offline)
+        unknown = formatters.format_location({"unexpected": []}, name="小孙")
+        self.assertIn("缺少可识别的在线状态字段", unknown)
 
 
 if __name__ == "__main__":

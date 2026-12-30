@@ -20,7 +20,9 @@ from .armp_bot.commands import (
     COMMAND_ENTRY_PATTERN,
     DIRECT_COMMAND_NAMES,
     INVOCATION_NAMES,
+    is_standard_command_entry,
     normalize_command_text,
+    parse_invocation,
 )
 from .armp_bot.errors import AnyRoadMPError, ConfigurationError
 
@@ -88,7 +90,7 @@ class AnyRoadMPPlugin(Star):
         alias=set(DIRECT_COMMAND_NAMES - {"查询"} | INVOCATION_NAMES),
     )
     async def handle_command(self, event: AstrMessageEvent) -> AsyncIterator[Any]:
-        """处理直接指令，例如「查询 7021」「绑定 7021」「排行 周 里程 2」。"""
+        """处理直接指令，例如「查询 7021」「查询7021」「排行 周 里程 2」「排行周里程2」。"""
 
         try:
             service = await self._get_service()
@@ -124,16 +126,20 @@ class AnyRoadMPPlugin(Star):
 
     @filter.regex(COMMAND_ENTRY_PATTERN)
     async def handle_unmentioned_command(self, event: AstrMessageEvent) -> AsyncIterator[Any]:
-        """允许群友直接发指令，不必先 ``@`` 机器人或加唤醒词。
+        """接管无空格紧凑指令，并允许群友省略 ``@`` 和唤醒词。
 
         AstrBot 的正则过滤器不受唤醒状态限制。本入口只接管原始消息开头
         确为 AnyRoadMP 指令的群消息；其他聊天仍遵循 AstrBot 原有唤醒规则。
-        已通过 ``@``、引用、唤醒词或标准命令过滤器唤醒的消息交给
-        :meth:`handle_command`，避免同一条消息得到两份回复。
+        对「已唤醒且也会命中标准命令过滤器」的历史空格写法交给
+        :meth:`handle_command`；紧凑写法（如 ``@机器人 位置7021``）不满足
+        AstrBot 标准过滤器的空白边界，由本入口独立回复，仍不会重复。
         """
 
         if event.is_at_or_wake_command:
-            return
+            raw = event.message_str
+            parsed = parse_invocation(raw)
+            if is_standard_command_entry(raw) or (parsed is not None and parsed.command == "help"):
+                return
         async for reply in self.handle_command(event):
             yield reply
 

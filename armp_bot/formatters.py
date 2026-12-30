@@ -161,11 +161,10 @@ def format_help(prefix: str = "") -> str:
         [
             "🚛 AnyRoadMP 驾驶助手",
             "查司机、路况、榜单和动态",
-            "直接发送指令，不用加前缀",
+            "直接发送，空格可省略",
             "",
             "👤 我的资料",
             f"{p}查询 [司机号] · 看档案与信誉",
-            f"{p}位置 [司机号] · 查实时位置",
             f"{p}绑定 <司机号> · 绑定当前账号",
             f"{p}我的绑定 · 查看当前绑定",
             f"{p}解绑 · 解除当前绑定",
@@ -189,7 +188,8 @@ def format_help(prefix: str = "") -> str:
             f"{p}主播 · 推荐主播列表",
             f"{p}机构 · 官方机构与招募",
             "",
-            "🔎 更多搜索",
+            "🔎 官方开放接口",
+            f"{p}位置 [司机号] · 官方实时位置",
             f"{p}找司机 <关键词> · 按昵称搜",
             f"{p}找车队 <关键词> · 按名称搜",
             f"{p}车队 <标签> · 查看车队详情",
@@ -839,59 +839,228 @@ def format_vtc_detail(payload: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def format_location(payload: Mapping[str, Any], *, name: str | None = None) -> str:
-    """兼容官方 live 结构；字段缺失时仍给用户一个明确结果。"""
+_LIVE_WRAPPERS = (
+    "data",
+    "result",
+    "response",
+    "live",
+    "player",
+    "driver",
+    "status",
+    "current",
+    "position",
+    "pos",
+    "location",
+    "coordinates",
+    "coords",
+)
 
-    item = payload.get("live") or payload.get("position") or payload
-    if not isinstance(item, Mapping):
-        return "这名司机当前没有公开的实时位置。"
-    if item.get("online") is False or (
-        item.get("location") is None and item.get("city") is None and item.get("x") is None
-    ):
-        return f"📍 {name + ' ' if name else ''}当前没有公开的在线位置。"
-    lines = [f"📍 {name + ' ' if name else ''}实时位置"]
-    city = (
-        item.get("city")
-        if not isinstance(item.get("city"), Mapping)
-        else (item["city"].get("name") or item["city"].get("nameEn"))
+
+def _live_mappings(payload: Any) -> list[Mapping[str, Any]]:
+    """收集开放接口响应里的有效对象；只沿常见数据包络下钻，不扫描任意字段。"""
+
+    found: list[Mapping[str, Any]] = []
+    seen: set[int] = set()
+
+    def visit(value: Any, depth: int) -> None:
+        if not isinstance(value, Mapping) or depth > 4 or id(value) in seen:
+            return
+        seen.add(id(value))
+        found.append(value)
+        for key in _LIVE_WRAPPERS:
+            visit(value.get(key), depth + 1)
+
+    visit(payload, 0)
+    return found
+
+
+def _first_live_value(mappings: Sequence[Mapping[str, Any]], keys: Sequence[str]) -> Any:
+    for mapping in mappings:
+        for key in keys:
+            value = mapping.get(key)
+            if value is not None:
+                return value
+    return None
+
+
+def _first_live_number(mappings: Sequence[Mapping[str, Any]], keys: Sequence[str]) -> float | None:
+    for mapping in mappings:
+        for key in keys:
+            value = mapping.get(key)
+            if isinstance(value, bool):
+                continue
+            number = _num(value)
+            if number is not None:
+                return number
+    return None
+
+
+def _live_label(value: Any) -> str | None:
+    if isinstance(value, Mapping):
+        for key in ("name", "nameEn", "name_en", "zh", "en", "title"):
+            label = value.get(key)
+            if isinstance(label, str) and label.strip():
+                return label.strip()
+        return None
+    if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+        text = str(value).strip()
+        return text or None
+    return None
+
+
+def _live_online(mappings: Sequence[Mapping[str, Any]]) -> bool | None:
+    for mapping in mappings:
+        for key in ("online", "isOnline", "is_online"):
+            value = mapping.get(key)
+            if isinstance(value, bool):
+                return value
+            if isinstance(value, (int, float)) and value in (0, 1):
+                return bool(value)
+            if isinstance(value, str):
+                folded = value.strip().casefold()
+                if folded in {"true", "1", "yes", "online", "active"}:
+                    return True
+                if folded in {"false", "0", "no", "offline", "inactive"}:
+                    return False
+    for mapping in mappings:
+        for key in ("status", "onlineStatus", "online_status", "state"):
+            value = mapping.get(key)
+            if not isinstance(value, str):
+                continue
+            folded = value.strip().casefold()
+            if folded in {"online", "active", "connected", "playing", "in_game"}:
+                return True
+            if folded in {"offline", "inactive", "disconnected", "not_online", "not-playing"}:
+                return False
+    return None
+
+
+def _live_timestamp(value: Any) -> int | float | None:
+    number = _num(value)
+    if number is not None:
+        if number <= 0:
+            return None
+        # 开放接口可能返回秒或毫秒；用数量级归一为毫秒，避免把 2026 年显示成 1970 年。
+        return number * 1000 if number < 10_000_000_000 else number
+    if isinstance(value, str):
+        parsed = _parse_iso(value)
+        if parsed is not None:
+            return parsed.timestamp() * 1000
+    return None
+
+
+def normalize_official_live(payload: Any, *, driver_id: int | None = None) -> dict[str, Any]:
+    """把官方「玩家在线状态」响应归一成制卡与文字共用的小视图。
+
+    公开接口文档尚未固定响应样例，因此这里仅兼容常见的 camelCase / snake_case
+    和 data/live/player/position 包络。没有坐标不推断位置；没有状态字段也不猜在线。
+    """
+
+    mappings = _live_mappings(payload)
+    x_value = _first_live_number(mappings, ("x", "posX", "pos_x", "xCoord", "x_coord"))
+    z_value = _first_live_number(mappings, ("z", "posZ", "pos_z", "zCoord", "z_coord"))
+    if x_value is None or z_value is None:
+        for mapping in mappings:
+            pair = _first_live_value((mapping,), ("position", "pos", "coordinates", "coords"))
+            if isinstance(pair, Sequence) and not isinstance(pair, (str, bytes, Mapping)) and len(pair) >= 2:
+                pair_x, pair_z = _num(pair[0]), _num(pair[1])
+                if pair_x is not None and pair_z is not None:
+                    x_value, z_value = pair_x, pair_z
+                    break
+
+    online = _live_online(mappings)
+    if online is None and x_value is not None and z_value is not None:
+        # 明确返回了当前位置但没有独立状态字段时，位置本身即表示在线。
+        online = True
+    heading = _first_live_number(mappings, ("heading", "rotation", "yaw", "direction", "angle"))
+    if heading is not None and abs(heading) > 2 * math.pi + 0.01:
+        # 与公开路况一致的弧度用于朝向示意；若上游给的是 0–360 度也先归一。
+        heading = math.radians(heading)
+    timestamp = _live_timestamp(
+        _first_live_value(
+            mappings,
+            ("updatedAt", "updated_at", "ts", "timestamp", "sampledAt", "sampled_at", "lastSeenAt", "last_seen_at"),
+        )
     )
-    if city:
-        lines.append(f"城市　{_cut(city, 32)}")
-    if item.get("location"):
-        lines.append(f"位置　{_cut(item.get('location'), 60)}")
-    if item.get("server"):
-        lines.append(f"服务器　{_cut(item.get('server'), 32)}")
-    for key, label in (("x", "X 坐标"), ("z", "Z 坐标"), ("heading", "朝向"), ("speed", "速度")):
-        value = _num(item.get(key))
-        if value is not None:
-            lines.append(f"{label}　{fmt_amount(value, 1)}")
-    if item.get("updatedAt") is not None:
-        lines.append(f"更新　{fmt_ms(item.get('updatedAt'))}")
-    if len(lines) == 2:
-        lines.append("已取得位置响应，但暂无可读的位置字段。")
+    server = _live_label(_first_live_value(mappings, ("server", "serverName", "server_name", "serverId", "server_id")))
+    city = _live_label(_first_live_value(mappings, ("cityName", "city_name", "city")))
+    if city is None:
+        for mapping in mappings:
+            location = mapping.get("location")
+            if isinstance(location, Mapping):
+                city = _live_label(location)
+                if city:
+                    break
+    location = _live_label(_first_live_value(mappings, ("locationName", "location_name", "placeName", "place_name")))
+    if location is None:
+        raw_location = _first_live_value(mappings, ("location", "place"))
+        if isinstance(raw_location, str):
+            location = raw_location.strip() or None
+    return {
+        "driver_id": int(driver_id) if driver_id is not None else None,
+        "online": online,
+        "server": server,
+        "city": city,
+        "location": location,
+        "x": x_value,
+        "y": _first_live_number(mappings, ("y", "posY", "pos_y")),
+        "z": z_value,
+        "heading": heading,
+        "speed": _first_live_number(mappings, ("speed", "speedKmh", "speed_kmh", "truckSpeed", "truck_speed")),
+        "ts": timestamp,
+    }
+
+
+def format_location(payload: Mapping[str, Any], *, name: str | None = None, driver_id: int | None = None) -> str:
+    """把官方在线状态响应写成聊天文本；坐标缺失或离线时给出对应的真实状态。"""
+
+    view = normalize_official_live(payload, driver_id=driver_id)
+    prefix = f"📍 {name + ' ' if name else ''}"
+    server = view.get("server")
+    timestamp = view.get("ts")
+    if view["online"] is False:
+        lines = [prefix + "当前离线", "在线状态　离线"]
+        if server:
+            lines.append(f"服务器　{_cut(server, 32)}")
+        if timestamp is not None:
+            lines.append(f"时间　{fmt_ms(timestamp)}（{_clock_hint()}）")
+        lines.extend(["", "官方开放接口报告该司机当前离线。"])
+        return "\n".join(lines)
+    if view["online"] is True and view.get("x") is not None and view.get("z") is not None:
+        lines = [prefix + "在线位置"]
+        if server:
+            lines.append(f"服务器　{_cut(server, 32)}")
+        if view.get("city"):
+            lines.append(f"城市　{_cut(view['city'], 32)}")
+        if view.get("location"):
+            lines.append(f"地点　{_cut(view['location'], 60)}")
+        lines.append(f"X 坐标　{fmt_amount(view.get('x'), 0)}")
+        lines.append(f"Z 坐标　{fmt_amount(view.get('z'), 0)}")
+        if view.get("heading") is not None:
+            lines.append(f"朝向　{fmt_amount(view.get('heading'), 2)} rad")
+        if view.get("speed") is not None:
+            lines.append(f"速度　{fmt_amount(view.get('speed'), 1)}")
+        if timestamp is not None:
+            lines.append(f"采样　{fmt_ms(timestamp)}（{_clock_hint()}）")
+        lines.extend(["", "官方开放 API · 仅代表采样时刻的位置。"])
+        return "\n".join(lines)
+    if view["online"] is True:
+        lines = [prefix + "当前在线", "在线状态　在线"]
+        if server:
+            lines.append(f"服务器　{_cut(server, 32)}")
+        if view.get("city"):
+            lines.append(f"城市　{_cut(view['city'], 32)}")
+        if timestamp is not None:
+            lines.append(f"更新时间　{fmt_ms(timestamp)}")
+        lines.extend(["", "官方接口已确认在线，但本次响应未返回坐标。"])
+        return "\n".join(lines)
+    lines = [prefix + "在线状态"]
+    if server:
+        lines.append(f"服务器　{_cut(server, 32)}")
+    if timestamp is not None:
+        lines.append(f"更新时间　{fmt_ms(timestamp)}")
+    lines.extend(["", "接口已返回，但响应中缺少可识别的在线状态字段。"])
     return "\n".join(lines)
-
-
-def format_driver_live(live: Mapping[str, Any], driver_id: int, *, name: str | None = None) -> str:
-    """在网站公开的 /api/live 车辆列表中按账号 ID 查找。"""
-
-    trucks = live.get("trucks") if isinstance(live, Mapping) else None
-    if not isinstance(trucks, list):
-        return "暂时没有取到在线车辆列表。"
-    for truck in trucks:
-        if isinstance(truck, Sequence) and not isinstance(truck, (str, bytes)) and len(truck) >= 4:
-            if _int(truck[0], -1) == int(driver_id):
-                lines = [
-                    f"📍 {name + ' ' if name else ''}在线位置",
-                    f"服务器　{_text(live.get('server'))}",
-                    f"坐标　X {fmt_amount(truck[1], 0)} · Z {fmt_amount(truck[2], 0)}",
-                    f"朝向　{fmt_amount(truck[3], 2)} rad",
-                    f"采样　{fmt_ms(live.get('ts'))}（{_clock_hint()}）",
-                    "",
-                    "坐标来自公开在线车辆列表，仅代表采样时刻的位置。",
-                ]
-                return "\n".join(lines)
-    return f"📍 {name + ' ' if name else ''}不在当前公开节点「{_text(live.get('server'), '—')}」的在线车辆列表中。\n驾驶助手只能查询已公开的位置；离线或在其他节点时查不到。"
 
 
 def format_missing_driver() -> str:
