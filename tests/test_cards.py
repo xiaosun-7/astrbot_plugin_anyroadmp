@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import tempfile
 import threading
 import unittest
@@ -692,10 +693,33 @@ class CardRenderingTests(unittest.TestCase):
         label_y = (min(y for _, y in label) + max(y for _, y in label)) / 2
         self.assertLessEqual(abs(dot_y - label_y), 0.5)
         self.assertGreater(min(x for x, _ in dot), 700)
-        self.assertEqual((min(x for x, _ in label), max(x for x, _ in label)), (856, 968))
-        self.assertEqual((min(y for _, y in label), max(y for _, y in label)), (430, 457))
-        self.assertEqual((min(x for x, _ in dot), max(x for x, _ in dot)), (826, 842))
-        self.assertEqual((min(y for _, y in dot), max(y for _, y in dot)), (435, 451))
+        # 微软雅黑与 Noto CJK 的墨迹宽度、抗锯齿边缘不同，不能锁死某一套字体的像素坐标。
+        # 按同一字体的真实掩码计算目标右边界与圆点锚点，再核对输出像素落在该几何内。
+        mask_left, mask_top, mask_right, mask_bottom = cards._font(29).getmask("当前在线", mode="L").getbbox()
+        ink_width, ink_height = mask_right - mask_left, mask_bottom - mask_top
+        target_x, center_y = cards.WIDTH - cards.MARGIN - 38, 443
+        ink_left = math.floor(target_x - ink_width + 0.5)
+        ink_top = math.floor(center_y - (ink_height - 1) / 2 + 0.5)
+        expected_label = (ink_left, ink_top, ink_left + ink_width - 1, ink_top + ink_height - 1)
+        actual_label = (
+            min(x for x, _ in label),
+            min(y for _, y in label),
+            max(x for x, _ in label),
+            max(y for _, y in label),
+        )
+        # 纯色像素是实色字芯；字体抗锯齿会让四边比掩码外框各缩进至多 2 px。
+        for actual, expected in zip(actual_label[:2], expected_label[:2], strict=True):
+            self.assertGreaterEqual(actual, expected)
+            self.assertLessEqual(actual, expected + 2)
+        for actual, expected in zip(actual_label[2:], expected_label[2:], strict=True):
+            self.assertLessEqual(actual, expected)
+            self.assertGreaterEqual(actual, expected - 2)
+        self.assertLessEqual(abs((actual_label[0] + actual_label[2]) - (expected_label[0] + expected_label[2])), 2.0)
+        dot_center_x = ink_left - 13 - 8
+        self.assertEqual(
+            (min(x for x, _ in dot), max(x for x, _ in dot), min(y for _, y in dot), max(y for _, y in dot)),
+            (dot_center_x - 8, dot_center_x + 8, center_y - 8, center_y + 8),
+        )
 
     def test_server_tags_share_the_visible_id_center(self) -> None:
         measured: list[tuple[str, float]] = []
