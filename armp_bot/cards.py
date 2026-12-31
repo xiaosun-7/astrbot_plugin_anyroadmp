@@ -21,6 +21,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 
 from . import formatters as ui
+from . import geo as _geo
 
 WIDTH = 1080
 MARGIN = 72
@@ -49,16 +50,16 @@ _EMBER: Color = (255, 157, 92)
 _CORAL: Color = (255, 139, 103)
 _SPARSE: Color = (112, 196, 255)
 
-# 路况卡底图：936 × 1093 的全欧路网图。底图由 AnyRoadMP 公开矢量瓦片中的
+# 路况卡底图：984 × 1093 的完整路网图。底图由 AnyRoadMP 公开矢量瓦片中的
 # 道路整理为一套单色暖金路线，不含渡轮横杠、橙色路况或第三方标注。
 # 状态栏放在地图上方，地图内部只叠放城市名称与实时分布。
-_MAP_LEFT, _MAP_TOP, _MAP_WIDTH, _MAP_HEIGHT = MARGIN, 436, 936, 1093
+_MAP_LEFT, _MAP_TOP, _MAP_WIDTH, _MAP_HEIGHT = 48, 436, 984, 1093
 _MAP_RIGHT, _MAP_BOTTOM = _MAP_LEFT + _MAP_WIDTH, _MAP_TOP + _MAP_HEIGHT
-_MAP_LON_MIN, _MAP_LON_MAX = -27.5, 32.0
+_MAP_LON_MIN, _MAP_LON_MAX = -27.5, 35.0
 _MAP_LAT_MIN, _MAP_LAT_MAX = 34.2, 72.1
 _MAP_EDGE_INSET = 6.0
-# 底图保留 936 × 1093 的原始校准画幅，绘制时等比缩小到面板中央。
-# 四边各留 28 / 33 像素的深蓝内边距，路网不再贴着圆角边框；热点与路网
+# 底图保留 984 × 1093 的原始校准画幅，绘制时等比缩小到面板中央。
+# 左右各留 29 / 30、上下各留 33 像素的深蓝内边距，热点与路网
 # 共用缩放后的矩形，避免只缩图片却把城市环留在旧坐标上。
 _MAP_RENDER_SCALE = 0.94
 _MAP_RENDER_WIDTH = round(_MAP_WIDTH * _MAP_RENDER_SCALE)
@@ -67,6 +68,15 @@ _MAP_RENDER_LEFT = _MAP_LEFT + (_MAP_WIDTH - _MAP_RENDER_WIDTH) // 2
 _MAP_RENDER_TOP = _MAP_TOP + (_MAP_HEIGHT - _MAP_RENDER_HEIGHT) // 2
 _MAP_RENDER_RIGHT = _MAP_RENDER_LEFT + _MAP_RENDER_WIDTH
 _MAP_RENDER_BOTTOM = _MAP_RENDER_TOP + _MAP_RENDER_HEIGHT
+# 位置卡把全欧路网放在身份面板下方，沿用路况卡的同一套缩放底图与投影，
+# 只把整幅地图下移，避免为了画玩家标记再维护第二套经纬度校准。
+_LOCATION_MAP_SHIFT = 138
+_LOCATION_MAP_TOP = _MAP_TOP + _LOCATION_MAP_SHIFT
+_LOCATION_MAP_BOTTOM = _MAP_BOTTOM + _LOCATION_MAP_SHIFT
+_LOCATION_MAP_RENDER_TOP = _MAP_RENDER_TOP + _LOCATION_MAP_SHIFT
+_LOCATION_MAP_RENDER_BOTTOM = _MAP_RENDER_BOTTOM + _LOCATION_MAP_SHIFT
+_LOCATION_CARD_HEIGHT = 2380
+_LOCATION_MARKER_RADIUS = 27
 # 可选完整地名图层的离线排版规格。较小字号把腾出的空间真正还给道路；
 # 外框和文字都用同一套规格，避免求解时按一种框宽、绘制时又按另一种。
 _CITY_LABEL_FONT_PX = 11
@@ -78,14 +88,6 @@ _HOTSPOT_PILL_PAD_RIGHT = 10
 _HOTSPOT_PILL_GAP = 10
 _HOTSPOT_COUNT_PAD_X = 10
 _HOTSPOT_COUNT_HEIGHT = 28
-_MERC_RADIUS = 6370997.0
-_MERC_WORLD = _MERC_RADIUS * math.pi / 180.0
-_MERC_Y = math.log(math.cos(37 * math.pi / 180) / math.cos(65 * math.pi / 180)) / math.log(
-    math.tan(math.pi / 4 - 37 * math.pi / 360) / math.tan(math.pi / 4 - 65 * math.pi / 360)
-)
-_MERC_Q = math.cos(37 * math.pi / 180) / (_MERC_Y * math.tan(math.pi / 4 - 37 * math.pi / 360) ** _MERC_Y)
-_MERC_B = _MERC_RADIUS * _MERC_Q * math.tan(math.pi / 4 - 50 * math.pi / 360) ** _MERC_Y
-_MERC_X_RATE, _MERC_Y_RATE = -0.000171570875, 0.0001729241463
 
 
 def _mercator_n(latitude: float) -> float:
@@ -217,6 +219,38 @@ def _draw_centered_text(
     return x + left, y + top, x + right, y + bottom
 
 
+def _draw_ink_centered_text(
+    draw: ImageDraw.ImageDraw,
+    center_x: float,
+    center_y: float,
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    fill: Color,
+    *,
+    horizontal: str = "center",
+) -> tuple[int, int, int, int]:
+    """按最终栅格墨迹居中，返回含首尾像素的可见边界。
+
+    ``textbbox`` 会带上行尾标点与字形留白；对于小字号状态文字和整行说明，
+    这点差异足以让整组看起来偏左。这里与提示底栏一样读取字体掩码的真实
+    边界，再按闭区间像素中心对齐。圆点等伴随图形可直接复用返回的边界。
+    """
+
+    mask_left, mask_top, mask_right, mask_bottom = font.getmask(text, mode="L").getbbox()
+    ink_width, ink_height = mask_right - mask_left, mask_bottom - mask_top
+    if horizontal == "left":
+        ink_left = math.floor(center_x + 0.5)
+    elif horizontal == "right":
+        ink_left = math.floor(center_x - ink_width + 0.5)
+    elif horizontal == "center":
+        ink_left = math.floor(center_x - (ink_width - 1) / 2 + 0.5)
+    else:
+        raise ValueError(f"unknown horizontal alignment: {horizontal}")
+    ink_top = math.floor(center_y - (ink_height - 1) / 2 + 0.5)
+    draw.text((ink_left - mask_left, ink_top - mask_top), text, font=font, fill=fill, anchor="lt")
+    return ink_left, ink_top, ink_left + ink_width - 1, ink_top + ink_height - 1
+
+
 def _draw_notice_footer(
     draw: ImageDraw.ImageDraw,
     panel_box: tuple[int, int, int, int],
@@ -269,7 +303,7 @@ def _panel(
 
 @lru_cache(maxsize=8)
 def _brand_asset(filename: str, height: int) -> Image.Image:
-    """加载随插件分发的官方透明品牌图，并按目标高度等比缩放。"""
+    """加载随插件分发的透明品牌图，并按目标高度等比缩放。"""
 
     path = Path(__file__).with_name("assets") / filename
     try:
@@ -282,24 +316,32 @@ def _brand_asset(filename: str, height: int) -> Image.Image:
 
 
 def _new_card(height: int) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    image = _card_background(height).copy()
+    return image, ImageDraw.Draw(image)
+
+
+@lru_cache(maxsize=4)
+def _card_background(height: int) -> Image.Image:
+    """同一高度的渐变底板只生成一次；每次绘制拿到独立副本，便于直接作画。"""
+
     image = Image.new("RGB", (WIDTH, height), _BG_TOP)
     draw = ImageDraw.Draw(image)
     for y in range(height):
         t = y / max(1, height - 1)
         draw.line((0, y, WIDTH, y), fill=_mix(_BG_TOP, _BG_BOTTOM, t))
-    return image, ImageDraw.Draw(image)
+    return image
 
 
 def _draw_header(image: Image.Image, draw: ImageDraw.ImageDraw, pill_label: str, pill_color: Color) -> None:
-    """统一顶栏：左侧仅保留官网原始字标，右侧状态胶囊按实际字形居中。"""
+    """统一顶栏：左侧为原品牌图标与直立字标，右侧状态胶囊按实际字形居中。"""
 
-    logo = _brand_asset("armp-horizontal.png", 82)
+    logo = _brand_asset("armp-horizontal-upright.png", 82)
     logo_left = MARGIN - 8
     image.paste(logo, (logo_left, 61), logo)
 
-    label_font = _font(26, True)
-    label_box = draw.textbbox((0, 0), pill_label, font=label_font, anchor="lt")
-    label_width = label_box[2] - label_box[0]
+    label_font = _font(25)
+    mask_left, _mask_top, mask_right, _mask_bottom = label_font.getmask(pill_label, mode="L").getbbox()
+    label_width = mask_right - mask_left
     dot_size, gap, padding, pill_height = 12, 12, 22, 52
     pill_width = padding * 2 + dot_size + gap + label_width
     center_y = 61 + logo.height // 2
@@ -317,7 +359,7 @@ def _draw_header(image: Image.Image, draw: ImageDraw.ImageDraw, pill_label: str,
         (dot_left, center_y - dot_size // 2, dot_left + dot_size, center_y + dot_size // 2),
         fill=pill_color,
     )
-    _draw_centered_text(
+    _draw_ink_centered_text(
         draw,
         dot_left + dot_size + gap,
         center_y,
@@ -361,7 +403,8 @@ def _age_label(now_ms: float | int | None, sampled_ms: float | None) -> tuple[st
 
 def _png(image: Image.Image) -> bytes:
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG", compress_level=6)
+    # 2–3 级与 6 级的体积很接近，却省掉约五分之一的无损压缩耗时。
+    image.save(buffer, format="PNG", compress_level=3)
     data = buffer.getvalue()
     if not data:
         raise CardRenderError("PNG 编码结果为空")
@@ -528,39 +571,8 @@ def _traffic_counts(
     return usable, counts
 
 
-def _game_plane_offset(x: float, z: float) -> tuple[float, float]:
-    """将游戏坐标归一化到参考图使用的平面原点，并处理英国扇区的 0.75 倍修正。"""
-
-    dx, dz = x - 16660.0, z - 4150.0
-    cell_x, cell_z = math.floor(x / 4000.0), math.floor(z / 4000.0)
-    if -25 <= cell_x <= -8 and -14 <= cell_z <= -2 and (cell_x, cell_z) != (-8, -2):
-        dx = (dx - 31100.0 / 2.0) * 0.75
-        dz = (dz - 5500.0 / 2.0) * 0.75
-    return dx, dz
-
-
-def _game_to_geo(x: float, z: float) -> tuple[float, float] | None:
-    """将公开车辆/城市的游戏平面坐标投影为经纬度（官网地图同款换算）。
-
-    该公式只做坐标换算，不补全、不推测任何游戏未公开的路线信息。
-    """
-
-    dx, dz = _game_plane_offset(x, z)
-    projected_x = dx * _MERC_Y_RATE * _MERC_WORLD
-    projected_y = dz * _MERC_X_RATE * _MERC_WORLD
-    offset = _MERC_B - projected_y
-    magnitude = math.hypot(projected_x, offset)
-    base = magnitude / (_MERC_RADIUS * _MERC_Q)
-    if not math.isfinite(base) or base <= 0:
-        return None
-    try:
-        longitude = (math.atan2(projected_x, offset) / _MERC_Y + 15.0 * math.pi / 180.0) * 180.0 / math.pi
-        latitude = (math.pi / 2.0 - 2.0 * math.atan(base ** (1.0 / _MERC_Y))) * 180.0 / math.pi
-    except (OverflowError, ValueError):
-        return None
-    if not (math.isfinite(longitude) and math.isfinite(latitude)):
-        return None
-    return longitude, latitude
+_game_plane_offset = _geo.game_plane_offset
+_game_to_geo = _geo.game_to_geo
 
 
 def _traffic_hotspots(
@@ -615,6 +627,22 @@ def _map_xy(x: float, z: float) -> tuple[float, float] | None:
     pixel_x = _MAP_RENDER_LEFT + (longitude - _MAP_LON_MIN) / (_MAP_LON_MAX - _MAP_LON_MIN) * _MAP_RENDER_WIDTH
     pixel_y = _MAP_RENDER_TOP + (_MAP_MERC_NORTH - north) / (_MAP_MERC_NORTH - _MAP_MERC_SOUTH) * _MAP_RENDER_HEIGHT
     if not (math.isfinite(pixel_x) and math.isfinite(pixel_y)):
+        return None
+    return pixel_x, pixel_y
+
+
+def _location_map_point(x: float, z: float) -> tuple[float, float] | None:
+    """返回司机在位置卡地图上的像素锚点；不在全欧画幅内时不钳到边缘冒充位置。"""
+
+    projected = _map_xy(x, z)
+    if projected is None:
+        return None
+    pixel_x, pixel_y = projected[0], projected[1] + _LOCATION_MAP_SHIFT
+    margin = _LOCATION_MARKER_RADIUS
+    if not (
+        _MAP_RENDER_LEFT + margin <= pixel_x <= _MAP_RENDER_RIGHT - margin
+        and _LOCATION_MAP_RENDER_TOP + margin <= pixel_y <= _LOCATION_MAP_RENDER_BOTTOM - margin
+    ):
         return None
     return pixel_x, pixel_y
 
@@ -1099,7 +1127,14 @@ def _display_name(name: str | None, driver_id: int) -> tuple[str, str]:
     return clean, initial
 
 
-def _identity_panel(draw: ImageDraw.ImageDraw, driver_id: int, name: str | None, *, online: bool | None) -> None:
+def _identity_panel(
+    draw: ImageDraw.ImageDraw,
+    driver_id: int,
+    name: str | None,
+    *,
+    online: bool | None,
+    driver_number: int | None = None,
+) -> None:
     is_online = online is True
     accent = _MINT if is_online else (_AMBER if online is None else _DIM)
     _panel(draw, (MARGIN, 342, WIDTH - MARGIN, 544), radius=35)
@@ -1129,7 +1164,8 @@ def _identity_panel(draw: ImageDraw.ImageDraw, driver_id: int, name: str | None,
         font=_font(50, True),
         fill=_TEXT if is_online else _mix(_TEXT, _MUTED, 0.32),
     )
-    draw.text((241, 442), f"司机编号 #{int(driver_id)}", font=_font(31), fill=_MUTED)
+    shown_number = int(driver_id if driver_number is None else driver_number)
+    draw.text((241, 442), f"司机编号 #{shown_number}", font=_font(31), fill=_MUTED)
     if online is None:
         status_label, status_color = "状态待确认", _mix(_AMBER, _MUTED, 0.3)
     elif is_online:
@@ -1137,70 +1173,172 @@ def _identity_panel(draw: ImageDraw.ImageDraw, driver_id: int, name: str | None,
     else:
         status_label, status_color = "当前离线", _DIM
     status_x = WIDTH - MARGIN - 38
-    status_font = _font(29, is_online)
-    if is_online:
-        label_width = draw.textlength(status_label, font=status_font)
-        dot_x = round(status_x - label_width - 16)
-        draw.ellipse((dot_x - 8, 430, dot_x + 8, 446), fill=_MINT)
-    draw.text((status_x, 422), status_label, font=status_font, fill=status_color, anchor="ra")
-
-
-def _draw_locator(draw: ImageDraw.ImageDraw, heading: float | None) -> None:
-    left, top, right, bottom = 112, 612, 492, 992
-    map_fill: Color = (13, 13, 16)  # --panel #0D0D10
-    _panel(draw, (left, top, right, bottom), fill=map_fill, outline=_mix(_BORDER, _BRAND, 0.16), radius=30)
-    center_x, center_y = (left + right) // 2, (top + bottom) // 2
-    for delta in range(-152, 153, 38):
-        draw.line((center_x + delta, top + 26, center_x + delta, bottom - 26), fill=(29, 29, 35), width=1)
-        draw.line((left + 26, center_y + delta, right - 26, center_y + delta), fill=(29, 29, 35), width=1)
-
-    # 呼应官方标识里的黄色公路：深灰路基配低亮度品牌黄中线，中央准星才代表公开坐标。
-    roads = (
-        (((left + 9, top + 112), (left + 70, top + 148), (left + 132, top + 128), (left + 195, top + 176)), 10),
-        (
-            (
-                (right - 7, bottom - 94),
-                (right - 68, bottom - 126),
-                (right - 128, bottom - 104),
-                (right - 203, bottom - 153),
-            ),
-            10,
-        ),
-        (((left + 65, bottom - 17), (left + 95, bottom - 70), (left + 123, bottom - 94)), 9),
+    # 状态是辅助信息，统一用常规字重；在线圆点与文字共用同一个栅格中线。
+    status_font = _font(29)
+    status_box = _draw_ink_centered_text(
+        draw,
+        status_x,
+        center_y,
+        status_label,
+        status_font,
+        status_color,
+        horizontal="right",
     )
-    for points, road_width in roads:
-        draw.line(points, fill=(48, 48, 53), width=road_width, joint="curve")
-        draw.line(points, fill=_mix(map_fill, _BRAND, 0.28), width=2, joint="curve")
+    if is_online:
+        dot_x = status_box[0] - 13 - 8
+        draw.ellipse((dot_x - 8, center_y - 8, dot_x + 8, center_y + 8), fill=_MINT)
 
-    for radius in (137, 91):
-        ring = _mix(map_fill, _BRAND, 0.25)
+
+def _location_subtitle(view: Mapping[str, Any]) -> str:
+    server = str(view.get("server") or "").strip()
+    return f"官方开放接口 · {ui._cut(server, 28, '实时状态')}" if server else "官方开放接口 · 实时公开位置"
+
+
+def _draw_location_map(image: Image.Image, x: float, z: float) -> tuple[int, int] | None:
+    """把司机坐标画在全欧路网上的真实投影点；标记、光晕与矩阵共用同一锚点。"""
+
+    panel_box = (_MAP_LEFT, _LOCATION_MAP_TOP, _MAP_RIGHT, _LOCATION_MAP_BOTTOM)
+    if image.width < _MAP_RIGHT or image.height < _LOCATION_MAP_RENDER_BOTTOM:
+        raise CardRenderError("位置卡片高度不足以容纳欧洲地图")
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(panel_box, radius=36, fill=(12, 19, 29), outline=_BORDER, width=2)
+    basemap = _europe_map_for_card()
+    image.paste(basemap, (_MAP_RENDER_LEFT, _LOCATION_MAP_RENDER_TOP), basemap)
+
+    point = _location_map_point(x, z)
+    if point is None:
+        warning = "坐标超出全欧底图显示范围"
+        font = _font(29, True)
+        text_width = _ink_text_width(draw, warning, font)
+        notice_width = text_width + 64
+        left = (WIDTH - notice_width) // 2
+        top = _LOCATION_MAP_TOP + 68
+        draw.rounded_rectangle(
+            (left, top, left + notice_width, top + 54),
+            radius=27,
+            fill=_mix((19, 19, 24), _WARN, 0.12),
+            outline=_mix(_BORDER, _WARN, 0.6),
+            width=2,
+        )
+        _draw_centered_text(draw, WIDTH / 2, top + 27, warning, font, _mix(_WARN, _TEXT, 0.45))
+        draw.rounded_rectangle(panel_box, radius=36, outline=_BORDER, width=2)
+        return None
+
+    center_x, center_y = round(point[0]), round(point[1])
+    # 光晕用半透明叠加，不替换底图像素；同心圆与下方实心定位点都以同一锚点为圆心。
+    # 只混合标记附近的小块区域，避免每张卡都转换整幅 1080×2380 图像。
+    glow_radius = 64
+    overlay_size = glow_radius * 2 + 1
+    overlay = Image.new("RGBA", (overlay_size, overlay_size), (0, 0, 0, 0))
+    glow = ImageDraw.Draw(overlay)
+    local_x = local_y = glow_radius
+    for radius, alpha in ((64, 18), (48, 26), (34, 44), (25, 72)):
+        glow.ellipse(
+            (local_x - radius, local_y - radius, local_x + radius, local_y + radius),
+            fill=(*_SPARSE, alpha),
+        )
+    glow_left, glow_top = center_x - glow_radius, center_y - glow_radius
+    patch = image.crop((glow_left, glow_top, glow_left + overlay_size, glow_top + overlay_size)).convert("RGBA")
+    image.paste(Image.alpha_composite(patch, overlay).convert("RGB"), (glow_left, glow_top))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(panel_box, radius=36, outline=_BORDER, width=2)
+
+    # 深色外沿、亮蓝目标环与白芯让标记在暖金路网上仍一眼可见；白芯中心即真实投影点。
+    for radius, color in ((27, (5, 11, 20)), (24, _SPARSE), (17, (234, 248, 255)), (12, _SPARSE), (6, (255, 255, 255))):
         draw.ellipse(
-            (center_x - radius, center_y - radius, center_x + radius, center_y + radius), outline=ring, width=2
+            (center_x - radius, center_y - radius, center_x + radius, center_y + radius),
+            fill=color,
         )
-    crosshair = _mix(map_fill, _BRAND, 0.34)
-    draw.line((center_x - 145, center_y, center_x + 145, center_y), fill=crosshair, width=2)
-    draw.line((center_x, center_y - 145, center_x, center_y + 145), fill=crosshair, width=2)
 
-    if heading is not None and math.isfinite(heading):
-        direction_x, direction_y = math.cos(heading), math.sin(heading)
-        length = 83.0
-        end_x, end_y = center_x + direction_x * length, center_y + direction_y * length
-        base_x, base_y = center_x + direction_x * (length - 24), center_y + direction_y * (length - 24)
-        perp_x, perp_y = -direction_y, direction_x
-        draw.polygon(
-            [
-                (end_x, end_y),
-                (base_x + perp_x * 13, base_y + perp_y * 13),
-                (base_x - perp_x * 13, base_y - perp_y * 13),
-            ],
-            fill=_AMBER,
+    label = "司机位置"
+    label_font = _font(29, True)
+    label_width = _ink_text_width(draw, label, label_font) + 40
+    label_height = 48
+    gap = 39
+    if center_x + gap + label_width <= _MAP_RENDER_RIGHT - 12:
+        left = center_x + gap
+    else:
+        left = center_x - gap - label_width
+    top = min(max(center_y - label_height // 2, _LOCATION_MAP_TOP + 24), _LOCATION_MAP_BOTTOM - label_height - 24)
+    right = left + label_width
+    bottom = top + label_height
+    pill_center_y = (top + bottom) // 2
+    if left >= center_x:
+        start_x, end_x = center_x + _LOCATION_MARKER_RADIUS, left
+    else:
+        start_x, end_x = center_x - _LOCATION_MARKER_RADIUS, right
+    draw.line((start_x, center_y, end_x, pill_center_y), fill=(5, 11, 20), width=8)
+    draw.line((start_x, center_y, end_x, pill_center_y), fill=_mix(_SPARSE, _TEXT, 0.22), width=3)
+    draw.rounded_rectangle(
+        (left, top, right, bottom),
+        radius=24,
+        fill=(11, 25, 41),
+        outline=_mix(_SPARSE, _TEXT, 0.16),
+        width=2,
+    )
+    _draw_centered_text(draw, (left + right) / 2, (top + bottom) / 2, label, label_font, (241, 250, 255))
+    return center_x, center_y
+
+
+def _draw_location_panel(draw: ImageDraw.ImageDraw, nearby: Sequence[_geo.NearbyCity]) -> None:
+    """在地图下把坐标换成可读摘要：最近城市置顶，其下并列三座参考城市。"""
+
+    left, top, right, bottom = MARGIN, 1691, WIDTH - MARGIN, 2072
+    inner_left, inner_right = 112, WIDTH - 112
+    _panel(draw, (left, top, right, bottom), radius=34, fill=_PANEL_ALT)
+    draw.text((inner_left, 1718), "最近城市 · 坐标估算", font=_font(28), fill=_MUTED)
+    nearest = nearby[0] if nearby else None
+    if nearest is None:
+        draw.text((inner_left, 1776), "附近城市暂不可用", font=_font(52, True), fill=_TEXT)
+        draw.text((inner_left, 1865), "城市坐标目录尚未就绪，稍后再试即可。", font=_font(30), fill=_MUTED)
+        return
+
+    draw.text(
+        (inner_left, 1755),
+        _fit(draw, nearest.name, _font(60, True), 556),
+        font=_font(60, True),
+        fill=_TEXT,
+    )
+    draw.text((inner_right, 1718), "距市中心直线", font=_font(28), fill=_MUTED, anchor="ra")
+    draw.text(
+        (inner_right, 1756),
+        _geo.distance_label(nearest.distance_km, approximate=True),
+        font=_font(46, True),
+        fill=_BRAND,
+        anchor="ra",
+    )
+    if nearest.direction == "附近":
+        summary = "司机就在这座城市附近"
+    else:
+        summary = f"司机位于该市{nearest.driver_side}侧"
+    draw.text((inner_left, 1854), summary, font=_font(31), fill=_mix(_MUTED, _TEXT, 0.2))
+
+    draw.line((inner_left, 1916, inner_right, 1916), fill=_BORDER, width=2)
+    draw.text((inner_left, 1928), "附近城市", font=_font(28), fill=_MUTED)
+    draw.text((inner_right, 1931), "方位以司机位置为参照", font=_font(24), fill=_DIM, anchor="ra")
+    others = nearby[1:]
+    if not others:
+        draw.text((inner_left, 1982), "暂无其他可比较的城市", font=_font(32), fill=_DIM)
+        return
+    column_width = (inner_right - inner_left) // 3
+    for index, city in enumerate(others[:3]):
+        column_left = inner_left + index * column_width
+        city_font = _font(31, index == 0)
+        if index:
+            draw.line((column_left - 11, 1978, column_left - 11, 2044), fill=_mix(_BORDER, _PANEL_ALT, 0.28), width=1)
+        draw.text(
+            (column_left, 1980),
+            _fit(draw, city.name, city_font, column_width - 22),
+            font=city_font,
+            fill=_TEXT if index == 0 else _mix(_TEXT, _MUTED, 0.22),
         )
-        draw.line((center_x, center_y, base_x + direction_x * 3, base_y + direction_y * 3), fill=_AMBER, width=6)
-        draw.ellipse((center_x - 13, center_y - 13, center_x + 13, center_y + 13), fill=_AMBER)
-
-    draw.ellipse((center_x - 25, center_y - 25, center_x + 25, center_y + 25), fill=_mix(map_fill, _AMBER, 0.22))
-    draw.ellipse((center_x - 11, center_y - 11, center_x + 11, center_y + 11), fill=_mix(_AMBER, _TEXT, 0.3))
-    draw.text((center_x, 1012), "位置示意图 · 非实景地图", font=_font(26), fill=_DIM, anchor="ma")
+        detail = f"{city.direction} · {_geo.distance_label(city.distance_km, approximate=True)}"
+        draw.text(
+            (column_left, 2018),
+            _fit(draw, detail, _font(25), column_width - 22),
+            font=_font(25),
+            fill=_mix(_MUTED, _TEXT, 0.12) if index == 0 else _MUTED,
+        )
 
 
 def _location_footer(draw: ImageDraw.ImageDraw, top: int) -> None:
@@ -1211,21 +1349,22 @@ def _location_footer(draw: ImageDraw.ImageDraw, top: int) -> None:
         fill=_mix(_PANEL_ALT, _BRAND, 0.06),
         outline=_mix(_BORDER, _BRAND, 0.22),
     )
-    _draw_centered_text(
+    _draw_ink_centered_text(
         draw,
         WIDTH // 2,
         (top + top + 74) / 2,
-        "官方开放 API · 仅代表查询瞬间的公开状态。",
+        "官方开放 API · 地图位置与城市均为坐标估算。",
         _font(28),
         _mix(_MUTED, _TEXT, 0.25),
     )
 
 
-def _render_location_status(view: Mapping[str, Any], driver_id: int, name: str | None) -> bytes:
+def _render_location_status(
+    view: Mapping[str, Any], driver_id: int, name: str | None, *, driver_number: int | None = None
+) -> bytes:
     """离线、在线但无坐标、状态未知三种情况共用的状态卡。"""
 
     online = view.get("online")
-    server = ui._cut(view.get("server") or "节点未提供", 28, "节点未提供")
     if online is False:
         pill_label, pill_color, headline = "当前离线", _DIM, "官方接口报告当前离线"
         detail = ("该司机当前未在线，", "离线期间不提供实时位置。")
@@ -1240,8 +1379,14 @@ def _render_location_status(view: Mapping[str, Any], driver_id: int, name: str |
         footer_top = 1022
     image, draw = _new_card(1134)
     _draw_header(image, draw, pill_label, pill_color)
-    _draw_titles(draw, "司机在线状态", f"官方开放接口 · {server}")
-    _identity_panel(draw, driver_id, name, online=online if isinstance(online, bool) else None)
+    _draw_titles(draw, "司机在线状态", _location_subtitle(view))
+    _identity_panel(
+        draw,
+        driver_id,
+        name,
+        online=online if isinstance(online, bool) else None,
+        driver_number=driver_number,
+    )
 
     _panel(draw, (MARGIN, 574, WIDTH - MARGIN, 968), radius=34)
     center_x, center_y = WIDTH // 2, 654
@@ -1275,41 +1420,35 @@ def render_location_card(
     driver_id: int,
     *,
     name: str | None = None,
+    driver_number: int | None = None,
     now_ms: int | None = None,
+    cities: _geo.CitySource = None,
 ) -> bytes:
-    """官方开放接口的司机定位卡；离线或缺少坐标时展示对应状态，不推断位置。"""
+    """官方定位卡：在线时把坐标画到全欧路网并匹配附近城市；缺少坐标时不推断。"""
 
     view = ui.normalize_official_live(payload, driver_id=int(driver_id))
+    shown_number = int(driver_id if driver_number is None else driver_number)
     x_value, z_value = ui._num(view.get("x")), ui._num(view.get("z"))
     if view.get("online") is not True or x_value is None or z_value is None:
-        return _render_location_status(view, int(driver_id), name)
-    server = ui._cut(view.get("server") or "节点未提供", 28, "节点未提供")
+        return _render_location_status(view, int(driver_id), name, driver_number=shown_number)
+    nearby = _geo.nearby_cities(x_value, z_value, cities, limit=4)
 
-    image, draw = _new_card(1420)
+    image, draw = _new_card(_LOCATION_CARD_HEIGHT)
     _draw_header(image, draw, "在线位置", _MINT)
-    _draw_titles(draw, "司机实时位置", f"官方开放接口 · {server}")
-    _identity_panel(draw, driver_id, name, online=True)
-
-    heading = ui._num(view.get("heading"))
-    _panel(draw, (MARGIN, 574, WIDTH - MARGIN, 1064), radius=34, fill=_PANEL_ALT)
-    _draw_locator(draw, heading)
-    right_x = 548
-    draw.text((right_x, 614), "X 坐标", font=_font(28), fill=_MUTED)
-    draw.text((right_x - 2, 646), ui.fmt_amount(x_value, 0), font=_font(62, True), fill=_TEXT)
-    draw.text((right_x, 742), "Z 坐标", font=_font(28), fill=_MUTED)
-    draw.text((right_x - 2, 774), ui.fmt_amount(z_value, 0), font=_font(62, True), fill=_TEXT)
-    draw.text((right_x, 877), "朝向角", font=_font(28), fill=_MUTED)
-    heading_text = f"{ui.fmt_amount(heading, 2)} rad" if heading is not None else "—"
-    draw.text((right_x - 1, 909), heading_text, font=_font(45, True), fill=_AMBER)
+    _draw_titles(draw, "司机实时位置", _location_subtitle(view))
+    _identity_panel(draw, driver_id, name, online=True, driver_number=shown_number)
+    _draw_location_map(image, x_value, z_value)
+    draw = ImageDraw.Draw(image)
+    _draw_location_panel(draw, nearby)
 
     sampled = ui._num(view.get("ts"))
     age_text, age_color = _age_label(now_ms, sampled)
-    _panel(draw, (MARGIN, 1088, WIDTH - MARGIN, 1256), radius=32)
-    draw.text((112, 1113), "采样时间 · 北京时间", font=_font(29), fill=_MUTED)
-    draw.text((112, 1156), _timestamp(sampled), font=_font(42, True), fill=_TEXT)
-    draw.text((WIDTH - 112, 1113), "数据新鲜度", font=_font(29), fill=_MUTED, anchor="ra")
-    draw.text((WIDTH - 112, 1150), age_text, font=_font(45, True), fill=age_color, anchor="ra")
-    _location_footer(draw, 1284)
+    _panel(draw, (MARGIN, 2098, WIDTH - MARGIN, 2246), radius=32)
+    draw.text((112, 2120), "采样时间 · 北京时间", font=_font(29), fill=_MUTED)
+    draw.text((112, 2158), _timestamp(sampled), font=_font(42, True), fill=_TEXT)
+    draw.text((WIDTH - 112, 2120), "数据新鲜度", font=_font(29), fill=_MUTED, anchor="ra")
+    draw.text((WIDTH - 112, 2156), age_text, font=_font(45, True), fill=age_color, anchor="ra")
+    _location_footer(draw, 2272)
     return _png(image)
 
 

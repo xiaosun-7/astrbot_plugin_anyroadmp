@@ -70,6 +70,7 @@ class _ControlledLocationClient:
     def __init__(self) -> None:
         self.account_started = asyncio.Event()
         self.live_started = asyncio.Event()
+        self.catalog_started = asyncio.Event()
         self.release = asyncio.Event()
         self.closed = False
         self.calls: list[str] = []
@@ -92,6 +93,17 @@ class _ControlledLocationClient:
                 "position": {"x": 120, "z": -30, "heading": 1.2},
                 "updatedAt": 1_798_510_760_000,
             }
+        }
+
+    async def catalog(self) -> dict:
+        self.calls.append("catalog")
+        self.catalog_started.set()
+        await self.release.wait()
+        return {
+            "cities": [
+                {"name": "测试城", "x": 120, "z": -30},
+                {"name": "近郊城", "x": 120000, "z": -30},
+            ]
         }
 
     async def close(self) -> None:
@@ -276,13 +288,17 @@ class LatencyBehaviorTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(client.live_started.is_set())
             client.release.set()
             await asyncio.wait_for(client.live_started.wait(), timeout=0.5)
+            await asyncio.wait_for(client.catalog_started.wait(), timeout=0.5)
             reply = await asyncio.wait_for(task, timeout=0.5)
         finally:
             client.release.set()
             await service.close()
         self.assertIn("小孙 在线位置", reply)
-        self.assertIn("X 坐标　120", reply)
-        self.assertEqual(client.calls, ["account", "open_player_live"])
+        self.assertIn("位置　测试城附近", reply)
+        self.assertIn("附近城市", reply)
+        self.assertIn("近郊城", reply)
+        self.assertNotIn("X 坐标", reply)
+        self.assertCountEqual(client.calls, ["account", "open_player_live", "catalog"])
 
     async def test_decoding_account_envelope_for_bound_lookup_still_works(self) -> None:
         client = _ControlledClient()

@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import __version__
+from . import geo as _geo
 
 UTC8 = timezone(timedelta(hours=8), name="UTC+8")
 
@@ -1012,8 +1013,17 @@ def normalize_official_live(payload: Any, *, driver_id: int | None = None) -> di
     }
 
 
-def format_location(payload: Mapping[str, Any], *, name: str | None = None, driver_id: int | None = None) -> str:
-    """把官方在线状态响应写成聊天文本；坐标缺失或离线时给出对应的真实状态。"""
+def format_location(
+    payload: Mapping[str, Any],
+    *,
+    name: str | None = None,
+    driver_id: int | None = None,
+    cities: _geo.CitySource = None,
+) -> str:
+    """把官方在线状态写成可读位置：最近城市、相对方位与附近城市。
+
+    附近城市是基于公开坐标和目录的直线距离估算，不是官方行政区划或导航路线。
+    """
 
     view = normalize_official_live(payload, driver_id=driver_id)
     prefix = f"📍 {name + ' ' if name else ''}"
@@ -1028,22 +1038,31 @@ def format_location(payload: Mapping[str, Any], *, name: str | None = None, driv
         lines.extend(["", "官方开放接口报告该司机当前离线。"])
         return "\n".join(lines)
     if view["online"] is True and view.get("x") is not None and view.get("z") is not None:
-        lines = [prefix + "在线位置"]
+        lines = [prefix + "在线位置", "在线状态　在线"]
         if server:
             lines.append(f"服务器　{_cut(server, 32)}")
         if view.get("city"):
-            lines.append(f"城市　{_cut(view['city'], 32)}")
+            lines.append(f"官方城市　{_cut(view['city'], 32)}")
         if view.get("location"):
-            lines.append(f"地点　{_cut(view['location'], 60)}")
-        lines.append(f"X 坐标　{fmt_amount(view.get('x'), 0)}")
-        lines.append(f"Z 坐标　{fmt_amount(view.get('z'), 0)}")
-        if view.get("heading") is not None:
-            lines.append(f"朝向　{fmt_amount(view.get('heading'), 2)} rad")
-        if view.get("speed") is not None:
-            lines.append(f"速度　{fmt_amount(view.get('speed'), 1)}")
+            lines.append(f"官方地点　{_cut(view['location'], 60)}")
+        nearby = _geo.nearby_cities(float(view["x"]), float(view["z"]), cities, limit=4)
+        if nearby:
+            nearest = nearby[0]
+            lines.append(f"位置　{_cut(nearest.name, 28)}附近")
+            lines.append(f"距市中心　{_geo.distance_label(nearest.distance_km, approximate=True)}（直线）")
+            if nearest.direction != "附近":
+                lines.append(f"相对位置　司机位于该市{nearest.driver_side}侧")
+            others = nearby[1:]
+            if others:
+                lines.append("附近城市")
+                for city in others:
+                    detail = _geo.distance_label(city.distance_km, approximate=True)
+                    lines.append(f"  {_cut(city.name, 28)}　{city.direction} · {detail}")
+        else:
+            lines.append("位置　附近城市暂不可用")
         if timestamp is not None:
             lines.append(f"采样　{fmt_ms(timestamp)}（{_clock_hint()}）")
-        lines.extend(["", "官方开放 API · 仅代表采样时刻的位置。"])
+        lines.extend(["", "官方开放 API · 附近城市按公开坐标直线估算。"])
         return "\n".join(lines)
     if view["online"] is True:
         lines = [prefix + "当前在线", "在线状态　在线"]

@@ -359,7 +359,7 @@ class ReleaseMetadataTests(unittest.TestCase):
         metadata = (ROOT / "metadata.yaml").read_text(encoding="utf-8")
         matched = re.search(r"^version:\s*([^\s#]+)\s*$", metadata, re.MULTILINE)
         self.assertIsNotNone(matched)
-        self.assertEqual(__version__, "1.6.9")
+        self.assertEqual(__version__, "1.6.14")
         self.assertEqual(matched.group(1).strip("'\""), __version__)
         self.assertIn("name: astrbot_plugin_anyroadmp", metadata)
         self.assertIn("astrbot_version:", metadata)

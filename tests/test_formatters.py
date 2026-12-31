@@ -170,14 +170,41 @@ class FormatterTests(unittest.TestCase):
         self.assertIsNone(unknown["x"])
 
     def test_location_text_distinguishes_online_position_status_only_and_offline(self) -> None:
+        cities = [
+            {"name": "测试城", "x": 120, "z": -30},
+            {"name": "近郊城", "x": 120000, "z": -30},
+            {"name": "模组城", "x": 121, "z": -31, "map": "mod-map"},
+            {"id": "anyroadmp", "name": "AnyRoadMP HQ", "x": 121, "z": -31},
+        ]
         located = formatters.format_location(
-            {"online": True, "server": "asia-prod-1", "x": 120.4, "z": -30.6, "heading": 1.25, "ts": 1_798_510_760_000},
+            {"online": True, "server": "asia-prod-1", "x": 120.4, "z": -29.6, "heading": 1.25, "ts": 1_798_510_760_000},
             name="小孙",
+            cities={"cities": cities},
         )
         self.assertIn("小孙 在线位置", located)
-        self.assertIn("X 坐标　120", located)
-        self.assertIn("Z 坐标　-31", located)
-        self.assertIn("朝向　1.25 rad", located)
+        self.assertIn("位置　测试城附近", located)
+        self.assertIn("距市中心　不足 1 km（直线）", located)
+        self.assertIn("附近城市", located)
+        self.assertIn("近郊城", located)
+        for excluded in ("X 坐标", "Z 坐标", "朝向", "模组城", "AnyRoadMP HQ", "━━", "数据来自"):
+            self.assertNotIn(excluded, located)
+
+        # 司机在法兰克福北面约 10 km；附近排序与相对方位来自目录坐标的球面几何。
+        cities = [
+            {"name": "美因河畔法兰克福", "x": -6112.3, "z": 2633.6},
+            {"name": "曼海姆", "x": -7751.2, "z": 6075.1},
+            {"name": "卡塞尔", "x": -3031.3, "z": -3898.7},
+            {"name": "斯图加特", "x": -4957.8, "z": 10047},
+        ]
+        near_frankfurt = formatters.format_location({"online": True, "x": -6141, "z": 2116}, name="小孙", cities=cities)
+        self.assertIn("位置　美因河畔法兰克福附近", near_frankfurt)
+        self.assertIn("相对位置　司机位于该市北侧", near_frankfurt)
+        self.assertIn("距市中心　约 10 km（直线）", near_frankfurt)
+        self.assertIn("曼海姆", near_frankfurt)
+        self.assertLess(near_frankfurt.index("曼海姆"), near_frankfurt.index("卡塞尔"))
+
+        no_catalog = formatters.format_location({"online": True, "x": 120, "z": -30}, name="小孙")
+        self.assertIn("位置　附近城市暂不可用", no_catalog)
         status_only = formatters.format_location({"online": True, "server": "eu-1"}, name="小孙")
         self.assertIn("当前在线", status_only)
         self.assertIn("未返回坐标", status_only)

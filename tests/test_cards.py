@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import tempfile
@@ -311,7 +312,7 @@ class CardRenderingTests(unittest.TestCase):
         self.assertEqual([(name, count) for name, count, _, _ in hotspots], [("赫尔辛基", 2), ("巴黎", 2)])
         self.assertNotIn("AnyRoadMP HQ", [name for name, *_ in hotspots])
         # 城市与从 AnyRoadMP 官方取得的 Web Mercator 矢量路网对齐，而不是旧截图仿射坐标。
-        self.assertAlmostEqual(hotspots[0][2], 874.21, delta=0.05)
+        self.assertAlmostEqual(hotspots[0][2], 851.74, delta=0.05)
         self.assertAlmostEqual(hotspots[0][3], 913.48, delta=0.05)
         self.assertNotIn("远东海滨", [name for name, *_ in hotspots])
         with self.assertRaises(cards.CardRenderError):
@@ -484,14 +485,14 @@ class CardRenderingTests(unittest.TestCase):
         self.assertIsNone(cards._game_to_geo(0, 1e308))
 
     def test_map_pixels_follow_geographic_projection_and_mercator_latitude(self) -> None:
-        # 底图统一采用经纬度 Web Mercator：先由游戏坐标取得经纬度，再投影到卡面中央的 880×1027 显示矩形。
-        # 原始 936×1093 素材保持不变，以免重采样悄悄改变校准基准。
+        # 底图统一采用经纬度 Web Mercator：先由游戏坐标取得经纬度，再投影到卡面中央的 925×1027 显示矩形。
+        # 原始 984×1093 素材保持不变，以免重采样悄悄改变校准基准。
         samples = {
-            "赫尔辛基": (44357.5, -55531.1, 874.2105, 913.4849),
-            "巴黎": (-30494.9, 6998.4, 539.2515, 1206.7427),
-            "AnyRoadMP HQ": (-4833.1, 5602.5, 641.1191, 1187.9732),
-            "伦敦（英国扇区修正）": (-39546.54, -11564.13, 499.2746, 1145.2419),
-            "柏林": (10343.0, -9903.6, 701.2279, 1120.1713),
+            "赫尔辛基": (44357.5, -55531.1, 851.7383, 913.4849),
+            "巴黎": (-30494.9, 6998.4, 516.5510, 1206.7427),
+            "AnyRoadMP HQ": (-4833.1, 5602.5, 618.4881, 1187.9732),
+            "伦敦（英国扇区修正）": (-39546.54, -11564.13, 476.5468, 1145.2419),
+            "柏林": (10343.0, -9903.6, 678.6379, 1120.1713),
         }
         for name, (x, z, expected_x, expected_y) in samples.items():
             with self.subTest(name=name):
@@ -538,13 +539,13 @@ class CardRenderingTests(unittest.TestCase):
         self.assertNotEqual(image.getpixel((0, 0)), image.getpixel((0, 419)))
         basemap = cards._europe_map_asset()
         self.assertEqual(basemap.mode, "RGBA")
-        self.assertEqual(basemap.size, (936, 1093))
+        self.assertEqual(basemap.size, (984, 1093))
         self.assertEqual(basemap.getpixel((0, 0))[3], 0)
         # 底图是圆角深蓝面板与单色暖金路网：主次道路仅以线宽区分，不再分亮金与暗棕。
-        self.assertEqual(basemap.getpixel((468, 546))[:3], (12, 19, 29))
-        self.assertEqual(basemap.getpixel((807, 434)), (253, 213, 105, 255))
-        self.assertEqual(basemap.getpixel((831, 444)), (253, 213, 105, 255))
-        self.assertEqual(basemap.getpixel((835, 31)), (253, 213, 105, 255))
+        self.assertEqual(basemap.getpixel((490, 700))[:3], (12, 19, 29))
+        self.assertEqual(basemap.getpixel((799, 428)), (253, 213, 105, 255))
+        self.assertEqual(basemap.getpixel((840, 29)), (253, 213, 105, 255))
+        self.assertEqual(basemap.getpixel((940, 469)), (253, 213, 105, 255))
         # 旧底图在这里分别是亮金高速和暗棕普通道路；现在所有道路实心像素同色。
         # 半透明抗锯齿边只能是从深蓝底 (12, 19, 29) 到同一暖金的线性混色；
         # 不能再出现另一套暗棕描边。逐像素检查，避免只盯三个抽样点而漏掉双色残留。
@@ -563,9 +564,9 @@ class CardRenderingTests(unittest.TestCase):
         # 原始素材不重采样、不改尺寸；卡面只在中央绘制 94% 的副本，投影同步缩放。
         native = cards._europe_map_asset()
         displayed = cards._europe_map_for_card()
-        self.assertEqual(native.size, (936, 1093))
+        self.assertEqual(native.size, (984, 1093))
         self.assertEqual(displayed.size, (cards._MAP_RENDER_WIDTH, cards._MAP_RENDER_HEIGHT))
-        self.assertEqual(displayed.size, (880, 1027))
+        self.assertEqual(displayed.size, (925, 1027))
         self.assertEqual(
             (
                 cards._MAP_RENDER_LEFT,
@@ -573,11 +574,11 @@ class CardRenderingTests(unittest.TestCase):
                 cards._MAP_RENDER_RIGHT,
                 cards._MAP_RENDER_BOTTOM,
             ),
-            (100, 469, 980, 1496),
+            (77, 469, 1002, 1496),
         )
-        # 相对 936×1093 的外层面板，左、右各缩 28 px，上、下各缩 33 px。
-        self.assertEqual(cards._MAP_RENDER_LEFT - cards._MAP_LEFT, 28)
-        self.assertEqual(cards._MAP_RIGHT - cards._MAP_RENDER_RIGHT, 28)
+        # 相对 984×1093 的外层面板，左、右各缩 29 / 30 px，上、下各缩 33 px。
+        self.assertEqual(cards._MAP_RENDER_LEFT - cards._MAP_LEFT, 29)
+        self.assertEqual(cards._MAP_RIGHT - cards._MAP_RENDER_RIGHT, 30)
         self.assertEqual(cards._MAP_RENDER_TOP - cards._MAP_TOP, 33)
         self.assertEqual(cards._MAP_BOTTOM - cards._MAP_RENDER_BOTTOM, 33)
 
@@ -595,6 +596,8 @@ class CardRenderingTests(unittest.TestCase):
         road_top = cards._MAP_RENDER_TOP + min(warm_y)
         road_right = cards._MAP_RENDER_LEFT + max(warm_x)
         road_bottom = cards._MAP_RENDER_TOP + max(warm_y)
+        # 官网瓦片最东的道路超过旧底图 32°E 的裁切线；按 0.94 倍绘制后仍越过旧 880 宽右界。
+        self.assertGreaterEqual(max(warm_x), 899)
         for clearance in (
             road_left - cards._MAP_LEFT,
             cards._MAP_RIGHT - road_right,
@@ -603,7 +606,7 @@ class CardRenderingTests(unittest.TestCase):
         ):
             self.assertGreaterEqual(clearance, 28)
 
-    def test_header_keeps_official_logo_and_status_only(self) -> None:
+    def test_header_uses_upright_wordmark_and_status_only(self) -> None:
         image, draw = cards._new_card(220)
         calls: list[str] = []
         original = cards.ImageDraw.ImageDraw.text
@@ -612,10 +615,30 @@ class CardRenderingTests(unittest.TestCase):
             calls.append(str(args[1]))
             return original(self, *args, **kwargs)  # type: ignore[arg-type]
 
-        with patch.object(cards.ImageDraw.ImageDraw, "text", new=record_text):
+        with (
+            patch.object(cards.ImageDraw.ImageDraw, "text", new=record_text),
+            patch.object(cards, "_brand_asset", wraps=cards._brand_asset) as brand_asset,
+        ):
             cards._draw_header(image, draw, "状态在线", cards._OK)
+        brand_asset.assert_called_once_with("armp-horizontal-upright.png", 82)
         self.assertEqual(calls, ["状态在线"])
         self.assertNotIn("驾驶助手", calls)
+        # 真资源回归：保留原箭头图标的 RGBA 像素，仅将文字重排成直立字形。
+        assets = Path(cards.__file__).with_name("assets")
+        current = (assets / "armp-horizontal-upright.png").read_bytes()
+        self.assertEqual(
+            hashlib.sha256(current).hexdigest(),
+            "253316f21959e8811f4fee8018aa2476f2eafbc30c4fa32258d25a7e23869031",
+        )
+        with (
+            Image.open(assets / "armp-horizontal-upright.png") as upright,
+            Image.open(assets / "armp-horizontal.png") as official,
+        ):
+            self.assertEqual(upright.convert("RGBA").size, (1148, 166))
+            self.assertEqual(
+                upright.convert("RGBA").crop((0, 0, 207, upright.height)).tobytes(),
+                official.convert("RGBA").crop((0, 0, 207, official.height)).tobytes(),
+            )
 
     def test_capsule_labels_use_actual_glyph_center(self) -> None:
         cases = (("状态在线", 26, True), ("推荐", 23, True), ("在线车辆", 24, False), ("密集", 22, False))
@@ -632,6 +655,47 @@ class CardRenderingTests(unittest.TestCase):
                 for bounds in (box, rendered):
                     self.assertLessEqual(abs((bounds[0] + bounds[2]) / 2 - 130.25), 1.0)
                     self.assertLessEqual(abs((bounds[1] + bounds[3]) / 2 - 60.5), 1.0)
+
+    def test_ink_centered_footer_uses_visible_glyphs_not_advance_width(self) -> None:
+        text = "官方开放 API · 地图位置与城市均为坐标估算。"
+        image = Image.new("RGB", (1080, 120), (0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        target_x, target_y = 540.0, 60.0
+        reported = cards._draw_ink_centered_text(draw, target_x, target_y, text, cards._font(28), (255, 255, 255))
+        rendered = image.getbbox()
+        self.assertIsNotNone(rendered)
+        for actual, expected in zip(rendered, reported, strict=True):
+            self.assertLessEqual(abs(actual - expected), 1)
+        # 真实可见墨迹的中心必须落在底栏中线，不能像 advance width 那样整体偏左。
+        # Image.getbbox 的右、下边界是开区间；首尾可见像素的中心用 right-1 计算。
+        self.assertLessEqual(abs((rendered[0] + rendered[2] - 1) / 2 - target_x), 1.0)
+        self.assertLessEqual(abs((rendered[1] + rendered[3] - 1) / 2 - target_y), 1.0)
+
+    def test_identity_status_and_online_dot_share_one_visual_centerline(self) -> None:
+        image = Image.new("RGB", (1080, 700), cards._PANEL)
+        draw = ImageDraw.Draw(image)
+        cards._identity_panel(draw, 3566420259, "小孙", online=True, driver_number=7021)
+        pixels = image.load()
+        dot = []
+        label = []
+        status_fill = cards._mix(cards._MINT, cards._TEXT, 0.25)
+        for y in range(380, 530):
+            for x in range(700, 1000):
+                color = pixels[x, y]
+                if color == cards._MINT:
+                    dot.append((x, y))
+                elif color == status_fill:
+                    label.append((x, y))
+        self.assertTrue(dot)
+        self.assertTrue(label)
+        dot_y = (min(y for _, y in dot) + max(y for _, y in dot)) / 2
+        label_y = (min(y for _, y in label) + max(y for _, y in label)) / 2
+        self.assertLessEqual(abs(dot_y - label_y), 0.5)
+        self.assertGreater(min(x for x, _ in dot), 700)
+        self.assertEqual((min(x for x, _ in label), max(x for x, _ in label)), (856, 968))
+        self.assertEqual((min(y for _, y in label), max(y for _, y in label)), (430, 457))
+        self.assertEqual((min(x for x, _ in dot), max(x for x, _ in dot)), (826, 842))
+        self.assertEqual((min(y for _, y in dot), max(y for _, y in dot)), (435, 451))
 
     def test_server_tags_share_the_visible_id_center(self) -> None:
         measured: list[tuple[str, float]] = []
@@ -658,7 +722,7 @@ class CardRenderingTests(unittest.TestCase):
 
     def test_location_cards_cover_coordinates_status_only_offline_and_unknown(self) -> None:
         located = cards.render_location_card(LOCATED_LIVE, 10086, name="公路巡航者", now_ms=TIMESTAMP_MS + 8000)
-        self.assertEqual(_png_size(located), (1080, 1420))
+        self.assertEqual(_png_size(located), (1080, 2380))
         status_only = cards.render_location_card(
             ONLINE_WITHOUT_COORDINATES, 10087, name="夜班司机", now_ms=TIMESTAMP_MS + 8000
         )
@@ -669,6 +733,112 @@ class CardRenderingTests(unittest.TestCase):
         self.assertEqual(_png_size(unknown), (1080, 1134))
         self.assertEqual(cards._display_name(None, 30001), ("司机 #30001", "驾"))
         self.assertEqual(cards._display_name("alpha车队", 30001), ("alpha车队", "A"))
+
+    def test_location_card_replaces_raw_coordinates_with_estimated_nearby_cities(self) -> None:
+        live = {
+            "data": {
+                "id": 3566420259,
+                "online": True,
+                "position": {"x": -6141, "z": 2116, "heading": 0.9773843811168246},
+                "updatedAt": TIMESTAMP_MS,
+            }
+        }
+        cities = [
+            {"name": "美因河畔法兰克福", "x": -6112.3, "z": 2633.6},
+            {"name": "曼海姆", "x": -7751.2, "z": 6075.1},
+            {"name": "卡塞尔", "x": -3031.3, "z": -3898.7},
+            {"name": "斯图加特", "x": -4957.8, "z": 10047},
+            {"name": "科隆", "x": -8341, "z": 15721},
+            {"name": "模组城", "x": -6142, "z": 2117, "map": "mod-map"},
+            {"id": "anyroadmp", "name": "AnyRoadMP HQ", "x": -6142, "z": 2117},
+        ]
+        drawn: list[str] = []
+        original = ImageDraw.ImageDraw.text
+
+        def record_text(self: ImageDraw.ImageDraw, *args: object, **kwargs: object) -> object:
+            drawn.append(str(args[1]))
+            return original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+        with patch.object(ImageDraw.ImageDraw, "text", new=record_text):
+            png = cards.render_location_card(
+                live, 3566420259, name="小孙", driver_number=7021, now_ms=TIMESTAMP_MS + 5000, cities=cities
+            )
+        self.assertEqual(_png_size(png), (1080, 2380))
+        for expected in (
+            "司机编号 #7021",
+            "司机位置",
+            "最近城市 · 坐标估算",
+            "美因河畔法兰克福",
+            "约 10 km",
+            "司机位于该市北侧",
+            "附近城市",
+            "曼海姆",
+            "南 · 约 84 km",
+            "卡塞尔",
+            "东北 · 约 133 km",
+            "斯图加特",
+            "南 · 约 158 km",
+        ):
+            self.assertIn(expected, drawn)
+        for excluded in ("X 坐标", "Z 坐标", "0.98 rad", "位置示意图", "模组城", "AnyRoadMP HQ", "科隆", "节点未提供"):
+            self.assertNotIn(excluded, drawn)
+        self.assertNotIn("司机编号 #3566420259", drawn)
+
+        drawn.clear()
+        with patch.object(ImageDraw.ImageDraw, "text", new=record_text):
+            fallback = cards.render_location_card(live, 3566420259, name="小孙", now_ms=TIMESTAMP_MS, cities=[])
+        self.assertEqual(_png_size(fallback), (1080, 2380))
+        self.assertIn("附近城市暂不可用", drawn)
+        self.assertIn("城市坐标目录尚未就绪，稍后再试即可。", drawn)
+        self.assertIn("官方开放接口 · 实时公开位置", drawn)
+        self.assertIn("司机位置", drawn)
+
+    def test_location_map_puts_marker_on_the_projected_road_network(self) -> None:
+        projected = cards._map_xy(10300, -10000)
+        self.assertIsNotNone(projected)
+        point = cards._location_map_point(10300, -10000)
+        self.assertIsNotNone(point)
+        center_x, center_y = projected
+        self.assertEqual(point, (center_x, center_y + cards._LOCATION_MAP_SHIFT))
+        center_x, center_y = round(center_x), round(center_y + cards._LOCATION_MAP_SHIFT)
+        self.assertGreaterEqual(center_y - cards._LOCATION_MARKER_RADIUS, cards._LOCATION_MAP_RENDER_TOP)
+        self.assertLessEqual(center_y + cards._LOCATION_MARKER_RADIUS, cards._LOCATION_MAP_RENDER_BOTTOM)
+
+        png = cards.render_location_card(LOCATED_LIVE, 10086, name="公路巡航者", now_ms=TIMESTAMP_MS + 8000)
+        with Image.open(io.BytesIO(png)) as image:
+            rgb = image.convert("RGB")
+            self.assertEqual(rgb.getpixel((center_x, center_y)), (255, 255, 255))
+            self.assertEqual(rgb.getpixel((center_x + 20, center_y)), tuple(cards._SPARSE))
+            self.assertEqual(rgb.getpixel((center_x + 15, center_y)), (234, 248, 255))
+            # 底图在标记之外仍然保留，并非只画了一张空地图或占位框。
+            outside_marker = rgb.crop(
+                (
+                    cards._MAP_RENDER_LEFT,
+                    cards._LOCATION_MAP_RENDER_TOP,
+                    cards._MAP_RENDER_RIGHT,
+                    cards._LOCATION_MAP_RENDER_BOTTOM,
+                )
+            )
+            self.assertIsNotNone(outside_marker.convert("RGB").getbbox())
+
+    def test_location_map_reports_out_of_frame_coordinates_instead_of_clamping(self) -> None:
+        x, z = 123000, -23400
+        projected = cards._map_xy(x, z)
+        self.assertIsNotNone(projected)
+        self.assertIsNone(cards._location_map_point(x, z))
+        live = {"data": {"online": True, "position": {"x": x, "z": z}, "updatedAt": TIMESTAMP_MS}}
+        drawn: list[str] = []
+        original = ImageDraw.ImageDraw.text
+
+        def record_text(self: ImageDraw.ImageDraw, *args: object, **kwargs: object) -> object:
+            drawn.append(str(args[1]))
+            return original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+        with patch.object(ImageDraw.ImageDraw, "text", new=record_text):
+            png = cards.render_location_card(live, 10088, name="测试司机", now_ms=TIMESTAMP_MS, cities=[])
+        self.assertEqual(_png_size(png), (1080, 2380))
+        self.assertIn("坐标超出全欧底图显示范围", drawn)
+        self.assertNotIn("司机位置", drawn)
 
     def test_age_label_and_timestamp_handle_unknown_and_future_values(self) -> None:
         self.assertEqual(cards._timestamp(None), "时间待定")
@@ -740,8 +910,18 @@ class ServiceImageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("官方开放接口报告该司机当前离线", reply.text)
         self.assertIsNotNone(reply.image_png)
         self.assertEqual(_png_size(reply.image_png), (1080, 1134))
-        self.assertEqual(self.client.calls, ["account:30001", "open_player_live:30001"])
+        self.assertCountEqual(self.client.calls, ["account:30001", "open_player_live:30001", "catalog"])
         self.assertNotIn("live", self.client.calls)
+
+    async def test_location_survives_a_city_catalog_outage_with_clear_text(self) -> None:
+        with patch.object(self.client, "catalog", side_effect=RuntimeError("temporary catalog outage")):
+            reply = await self.service.handle_message("位置 10086", "bot-a:user-1")
+        self.assertIn("在线状态　在线", reply.text)
+        self.assertIn("位置　附近城市暂不可用", reply.text)
+        self.assertNotIn("X 坐标", reply.text)
+        self.assertIsNotNone(reply.image_png)
+        self.assertEqual(_png_size(reply.image_png), (1080, 2380))
+        self.assertEqual(self.client.calls, ["account:10086", "open_player_live:10086"])
 
     async def test_status_only_location_keeps_missing_coordinates_explicit(self) -> None:
         reply = await self.service.handle_message("位置 10087", "bot-a:user-1")
@@ -838,3 +1018,55 @@ class ServiceImageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(reply.image_png)
         self.assertEqual(len(worker_threads), 1)
         self.assertNotEqual(worker_threads[0], threading.get_ident())
+
+    async def test_location_image_cache_returns_same_bytes_within_a_freshness_second(self) -> None:
+        clock = [TIMESTAMP_MS / 1000 + 0.5]
+
+        async def account(_number: int) -> dict:
+            return {"id": 3566420259, "name": "小孙"}
+
+        async def live(_driver_id: int) -> dict:
+            return LOCATED_LIVE
+
+        service = AnyRoadMPService(
+            Settings.from_mapping(LOCATION_API_SETTINGS),
+            client=self.client,
+            base_dir=Path(self._tmp.name),
+            clock=lambda: clock[0],
+        )
+        with (
+            patch.object(self.client, "account_by_number", new=account),
+            patch.object(self.client, "open_player_live", new=live),
+            patch.object(cards, "render_location_card", wraps=cards.render_location_card) as renderer,
+        ):
+            first = await service.handle_message("位置7021", "bot-a:user-1")
+            second = await service.handle_message("位置7021", "bot-a:user-1")
+            self.assertEqual(renderer.call_count, 1)
+            self.assertIs(first.image_png, second.image_png)
+            self.assertEqual(renderer.call_args.kwargs["driver_number"], 7021)
+            clock[0] += 1.05
+            third = await service.handle_message("位置7021", "bot-a:user-1")
+            self.assertEqual(renderer.call_count, 2)
+            self.assertIsNot(second.image_png, third.image_png)
+
+    async def test_location_image_cache_can_be_disabled(self) -> None:
+        async def account(_number: int) -> dict:
+            return {"id": 3566420259, "name": "小孙"}
+
+        async def live(_driver_id: int) -> dict:
+            return LOCATED_LIVE
+
+        service = AnyRoadMPService(
+            Settings.from_mapping({**LOCATION_API_SETTINGS, "cache_ttl_seconds": 0}),
+            client=self.client,
+            base_dir=Path(self._tmp.name),
+        )
+        with (
+            patch.object(self.client, "account_by_number", new=account),
+            patch.object(self.client, "open_player_live", new=live),
+            patch.object(cards, "render_location_card", wraps=cards.render_location_card) as renderer,
+        ):
+            first = await service.handle_message("位置7021", "bot-a:user-1")
+            second = await service.handle_message("位置7021", "bot-a:user-1")
+        self.assertEqual(renderer.call_count, 2)
+        self.assertIsNot(first.image_png, second.image_png)

@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +26,8 @@ _WARMUP_POST_DETAILS = 3
 # 已绑定司机的 driver_id 与昵称已在本地；基础资料只用于补充加入日期等展示字段。
 # 三段档案就绪后再给基础资料至多一小段额外等待，慢请求继续在后台完成，不拖住整条回复。
 _PROFILE_ACCOUNT_WAIT_SECONDS = 0.25
+# 相同位置、相同展示秒级的新鲜度只编码一次。持有最近少量 PNG，内存上限清晰。
+_LOCATION_RENDER_CACHE_SIZE = 24
 
 _NUMBER_RE = re.compile(r"^#?(\d{1,10})$")
 _POSITIVE_INT_RE = re.compile(r"^\d{1,4}$")
@@ -63,6 +66,7 @@ class AnyRoadMPService:
         self.bindings = BindingStore(Path(base_dir) / "bindings.json") if base_dir is not None else None
         self._clock = clock
         self._background: set[asyncio.Task[Any]] = set()
+        self._location_images: OrderedDict[tuple[Any, ...], bytes] = OrderedDict()
 
     async def close(self) -> None:
         pending = list(self._background)
@@ -70,10 +74,28 @@ class AnyRoadMPService:
             task.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
+        self._location_images.clear()
         await self.client.close()
 
     def _now_ms(self) -> int:
         return int(self._clock() * 1000)
+
+    @staticmethod
+    def _freshness_bucket(now_ms: int, sampled_ms: float | None) -> int | None:
+        """与卡面倒计时标签同粒度；同一标签对应的字节可直接复用。"""
+
+        if sampled_ms is None or sampled_ms <= 0:
+            return None
+        age = max(0.0, (now_ms - sampled_ms) / 1000)
+        if age < 1:
+            return 0
+        if age < 60:
+            return int(age)
+        if age < 3600:
+            return 60 + int(age // 60)
+        if age < 86400:
+            return 3660 + int(age // 3600)
+        return 76260 + int(age // 86400)
 
     # ------------------------------------------------------------------ latency helpers
     def _consume_background_result(self, task: asyncio.Task[Any]) -> None:
@@ -465,14 +487,48 @@ class AnyRoadMPService:
         else:
             # 官方个人定位接口需要账号 ID；公开司机号先解析身份，再调官方在线状态。
             driver_id, name = await self._account_identity_by_number(number)
-        live = await self.client.open_player_live(int(driver_id))
+        # 城市目录与实时位置并行获取；目录暂时失败只降级为“附近城市暂不可用”，不拖垮官方位置。
+        live_result, catalog_result = await asyncio.gather(
+            self.client.open_player_live(int(driver_id)), self.client.catalog(), return_exceptions=True
+        )
+        if isinstance(live_result, BaseException):
+            raise live_result
+        live = live_result
+        cities = catalog_result if isinstance(catalog_result, Mapping) else {}
         view = ui.normalize_official_live(live, driver_id=int(driver_id))
-        text = ui.format_location(view, name=name, driver_id=int(driver_id))
+        text = ui.format_location(view, name=name, driver_id=int(driver_id), cities=cities)
         image = None
         if with_image:
-            image = await self._render_card(
-                "render_location_card", view, int(driver_id), name=name, now_ms=self._now_ms()
+            now_ms = self._now_ms()
+            cache_enabled = self.settings.cache_ttl_seconds > 0
+            cache_key = (
+                int(driver_id),
+                int(number),
+                name,
+                view.get("online"),
+                view.get("x"),
+                view.get("z"),
+                view.get("server"),
+                view.get("ts"),
+                self._freshness_bucket(now_ms, ui._num(view.get("ts"))),
             )
+            image = self._location_images.get(cache_key) if cache_enabled else None
+            if image is not None:
+                self._location_images.move_to_end(cache_key)
+            else:
+                image = await self._render_card(
+                    "render_location_card",
+                    view,
+                    int(driver_id),
+                    name=name,
+                    driver_number=int(number),
+                    now_ms=now_ms,
+                    cities=cities,
+                )
+                if image is not None and cache_enabled:
+                    self._location_images[cache_key] = image
+                    while len(self._location_images) > _LOCATION_RENDER_CACHE_SIZE:
+                        self._location_images.popitem(last=False)
         return CommandReply(text, image)
 
     # ------------------------------------------------------------------ rankings
